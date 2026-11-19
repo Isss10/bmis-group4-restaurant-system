@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 """Reservation ORM model — the booking invariant is enforced at this layer.
 
 Why the shape of this table matters
@@ -65,10 +66,15 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 
+=======
+from datetime import datetime, UTC
+from sqlalchemy import Column, Date, Time, Integer, UniqueConstraint
+>>>>>>> 7e3ca84 (Update Reservation model with new date and time fields)
 from src.data.database import Base
 
 
 def _utc_now_naive() -> datetime:
+<<<<<<< HEAD
     """Current UTC time as a naive datetime.
 
     Naive, not aware: every DateTime column in this table is declared without
@@ -157,6 +163,11 @@ ACTIVE_SLOT_KEY_SQL = (
 )
 
 
+=======
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+>>>>>>> 7e3ca84 (Update Reservation model with new date and time fields)
 class Reservation(Base):
     """One booking of one table for one discrete slot.
 
@@ -169,6 +180,7 @@ class Reservation(Base):
 
     __tablename__ = "reservations"
 
+<<<<<<< HEAD
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
 
     # Owner of the booking. Derived server-side from the JWT `sub` claim, never
@@ -261,3 +273,22 @@ def slot_key(table_id: int, slot_date: date, slot_start: time) -> str:
     (or a prefix), never against this helper across dialects.
     """
     return f"{table_id}#{slot_date.isoformat()}#{slot_start.isoformat()}"
+=======
+    id = Column(Integer, primary_key=True)
+    version = Column(Integer, nullable=False, default=1)
+
+    table_id = Column(Integer, nullable=False)
+    slot_date = Column(Date, nullable=False)
+    slot_start = Column(Time, nullable=False)
+
+    __mapper__.version_id_col = version
+
+    __table_args__ = (
+        UniqueConstraint(
+            "table_id",
+            "slot_date",
+            "slot_start",
+            name="uq_reservations_table_slot"
+        ),
+    )
+>>>>>>> 7e3ca84 (Update Reservation model with new date and time fields)
