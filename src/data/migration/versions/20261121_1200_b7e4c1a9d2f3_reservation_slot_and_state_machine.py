@@ -128,7 +128,22 @@ _RESTORE_TIMES_SQL = """
 
 
 def _is_mysql() -> bool:
-    return op.get_bind().dialect.name == "mysql"
+    """Is the target dialect MySQL?
+
+    Reads the dialect from the migration **context**, not ``op.get_bind()``. In
+    offline mode (``alembic upgrade --sql``) there is no live connection, so
+    ``get_bind()`` returns ``None`` and this would crash — which is exactly what
+    happened when the MySQL DDL was first reviewed. The repo already relies on
+    offline DDL generation elsewhere (see ``test_offline_mysql_migration_owns_
+    auth_tables_only``), so this migration has to support it too: it is how the
+    MySQL branch gets verified without a MySQL server available locally.
+    """
+    return op.get_context().dialect.name == "mysql"
+
+
+def _is_offline() -> bool:
+    """Are we emitting SQL rather than executing it?"""
+    return bool(getattr(op.get_context(), "as_sql", False))
 
 
 def _backfill_slots_mysql() -> None:
@@ -148,6 +163,11 @@ def _backfill_slots_mysql() -> None:
     # Refuse to continue on a row that cannot be slotted. Proceeding would insert
     # NULL into a NOT NULL column (an opaque dialect error) or, worse, leave a
     # row whose slot disagrees with the time the guest booked.
+    #
+    # Skipped in offline mode: emitting SQL has no connection to count rows
+    # against, and the guard is about *data*, not about the DDL being generated.
+    if _is_offline():
+        return
     unslotted = op.get_bind().execute(sa.text(_COUNT_UNSLOTTED_SQL)).scalar_one()
     if unslotted:
         raise RuntimeError(

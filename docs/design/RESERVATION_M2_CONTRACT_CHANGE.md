@@ -19,7 +19,7 @@
 
 | 检查项 | 结果 |
 |---|---|
-| 预订模块自身测试（`test_reservation_repository.py`） | **94 passed** |
+| 预订模块自身测试（`test_reservation_repository.py`） | **102 passed** |
 | 迁移守卫（`test_migration_completeness.py`） | **8 passed** |
 | `ruff check` / `ruff format --check` / `black --check` | **全部通过** |
 | `mypy`（CI 同参数） | 我的文件 **0 error** |
@@ -38,7 +38,7 @@
 | `src/application/reservation/repository.py` | **`book_slot()` 单事务临界区**（锁行 → 释放过期占座 → 冲突检测 → 插入 → 审计）、`is_occupying()` 占用谓词、行锁（§5.1）、审计与业务变更同事务提交、可用桌位查询 |
 | `src/application/reservation/service.py` | `create_reservation()`（规范名，`book` 保留为别名）、状态机 `ALLOWED_TRANSITIONS` 真正生效、冲突 → 20001、乐观锁 → 20004、非法流转 → 20003、占座 TTL 改用 `settings.seat_hold_ttl_seconds`、`availability()` |
 | `src/presentation/api/routers/reservation.py` | 9 个端点（见下） |
-| `tests/unit/test_reservation_repository.py` | 94 项测试，覆盖 FR-RES-01~08 |
+| `tests/unit/test_reservation_repository.py` | 102 项测试，覆盖 FR-RES-01~08 + 临界区原子性 + MySQL DDL 离线验证 |
 | `src/data/migration/versions/20261121_1200_b7e4c1a9d2f3_reservation_slot_and_state_machine.py` | 新增迁移；**同时合并了两个迁移头** |
 
 ### 组长四项要求的落地情况
@@ -380,17 +380,20 @@ tests/integration/test_membership_mysql.py::test_membership_placeholder
 
 ---
 
-## 七、MySQL 专属行为未在本机验证
+## 七、MySQL 专属行为的验证边界
 
-本机没有 Docker，3306 未开，`.env` 不存在，所以以下**只在 SQLite 上验证过**，MySQL 部分标注待验证：
+本机没有 Docker，3306 未开，`.env` 不存在，所以**没有真实 MySQL 8 跑过**。但我用 Alembic 的**离线模式**（`as_sql=True`）生成了完整 MySQL DDL 并逐句核对，这把验证边界推进了一大步——之前这一节几乎全是"待验证"。
 
-| 已验证（SQLite 实测） | 待验证（需真实 MySQL 8） |
+补充说明一个刚修掉的问题：迁移原来的 `_is_mysql()` 调的是 `op.get_bind()`，在离线模式下返回 `None` 会直接崩（`AttributeError: 'NoneType' object has no attribute 'scalar_one'`）。已改成 `op.get_context().dialect.name`，并让行数守卫在离线模式跳过（它是**数据**守卫，离线没有连接可数）。这个崩溃如果留在代码里，任何人用 `alembic upgrade --sql` 审查 DDL 都会撞上，现在有测试锁住了。
+
+| 已验证 | 仍需真实 MySQL 8（CI 的 `test-integration` 会跑） |
 |---|---|
-| 生成列 `CASE WHEN ... CONCAT` 能建出并正确计算 | 生成列 DDL 在 MySQL 8 的语法（我按 §5.3 的写法） |
-| `UNIQUE(active_slot_key)` 拒绝重复活跃预订、允许多个 NULL | `IntegrityError` 的原文是否含 `uq_active_reservation` |
-| 状态翻转后 key 自动重算、槽位释放 | ENUM 三步收窄（widen → rewrite → narrow）在严格模式下 |
-| 迁移链 SQLite 上 up / downgrade base / up 全通 | `TIMESTAMP()`、`SEC_TO_TIME()`、`TIME_TO_SEC()` 回填 |
-| 乐观锁 `version` 自增 | `StaleDataError` → 20004 的真实并发触发 |
+| 生成列 DDL 离线生成成功，表达式与 §5.3 **逐字吻合** | MySQL 8 服务器**执行**该 DDL（CI 真跑） |
+| `CREATE UNIQUE INDEX uq_active_reservation` 语句正确 | `IntegrityError` 原文是否真含 `uq_active_reservation` |
+| ENUM 三步收窄**顺序**正确（widen → rewrite → narrow），有测试断言 | 严格模式下服务器接受这三步 |
+| upgrade 加的列，downgrade 都 drop（反之亦然），有测试断言 | `TIMESTAMP()`、`SEC_TO_TIME()`、`TIME_TO_SEC()` 在服务器上回填出正确值 |
+| 回填 SQL 含 `/1800)*1800` 向下取整（30 分钟网格） | `StaleDataError` → 20004 的真实并发触发 |
+| SQLite 上生成列真能建出、`UNIQUE` 真拒绝重复、状态翻转后 key 真重算 | InnoDB 行锁与 READ COMMITTED 下的真实竞态 |
 
 **一个已知的方言差异**：`CONCAT` 渲染 `TIME` 列时，MySQL 给 `19:30:00`，SQLite 给 `19:30:00.000000`。约束本身在各自方言内自洽（都拒绝重复），所以正确性不受影响；只有 `slot_key()` 生成的**冲突提示文本**在两边字节不同。这点已写进 `models.py` 的 docstring，测试用 `startswith` 断言而非全等。
 

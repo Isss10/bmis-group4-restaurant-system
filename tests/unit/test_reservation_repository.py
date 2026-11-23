@@ -47,6 +47,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from datetime import date, datetime, time, timedelta
 from itertools import pairwise
+from typing import Any
 
 import pytest
 from sqlalchemy import create_engine, select
@@ -1508,3 +1509,131 @@ class TestRepository:
         booked = repo.booked_slots(_SLOT_DATE)
 
         assert booked == {7: [_SLOT_START]}
+
+
+# ---------------------------------------------------------------------------
+# The MySQL branch of the migration, verified without a MySQL server
+# ---------------------------------------------------------------------------
+
+
+def _reservation_migration() -> Any:
+    import importlib
+
+    return importlib.import_module(
+        "src.data.migration.versions.20261121_1200_b7e4c1a9d2f3_reservation_slot_and_state_machine"
+    )
+
+
+def _mysql_ddl(direction: str) -> str:
+    """Emit the migration's MySQL DDL as text, with no server involved."""
+    from io import StringIO
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    buffer = StringIO()
+    context = MigrationContext.configure(
+        dialect_name="mysql", opts={"as_sql": True, "output_buffer": buffer}
+    )
+    with Operations.context(context):
+        getattr(_reservation_migration(), direction)()
+    return buffer.getvalue()
+
+
+class TestMigrationMySqlDdl:
+    """The MySQL branch must generate valid DDL, and it must match §5.3 verbatim.
+
+    CI runs this branch for real (``test-integration`` has a MySQL 8 service and
+    executes ``alembic upgrade head`` / ``downgrade base``), but a developer
+    without Docker cannot — so without these tests the MySQL branch is unverified
+    locally, which is exactly how it shipped a crash: ``_is_mysql()`` called
+    ``op.get_bind()``, which returns ``None`` in offline mode. Asserting offline
+    generation works means the branch stays checkable on any machine, and the
+    repo already relies on offline DDL generation elsewhere
+    (``test_membership_schema.py``).
+    """
+
+    def test_upgrade_generates_mysql_ddl_without_a_server(self) -> None:
+        """Regression guard for the offline-mode crash in ``_is_mysql()``."""
+        ddl = _mysql_ddl("upgrade")
+        assert ddl.strip(), "no DDL was emitted"
+
+    def test_downgrade_generates_mysql_ddl_without_a_server(self) -> None:
+        ddl = _mysql_ddl("downgrade")
+        assert "DROP COLUMN active_slot_key" in ddl
+
+    def test_generated_column_matches_the_architecture_contract(self) -> None:
+        """§5.3 specifies this expression; drift here silently weakens the guarantee.
+
+        The constraint is the layer that makes the booking guarantee real rather
+        than hopeful, and it is also the subtlest part of the design: only *active*
+        rows may occupy a slot, MySQL has no partial index, so the contract uses a
+        generated column that is NULL for finished bookings and a unique index
+        that permits multiple NULLs.
+        """
+        ddl = _mysql_ddl("upgrade")
+        assert "GENERATED ALWAYS AS" in ddl
+        assert "STORED" in ddl
+        assert ACTIVE_SLOT_KEY_SQL in ddl
+
+    def test_unique_index_uses_the_frozen_name(self) -> None:
+        """The name is quoted by §5.3, the concurrency test and the report.
+
+        MySQL's duplicate-key error text names the index
+        ("Duplicate entry ... for key 'uq_active_reservation'"), so renaming it
+        would change what operators see in the logs.
+        """
+        ddl = _mysql_ddl("upgrade")
+        assert "CREATE UNIQUE INDEX uq_active_reservation ON reservations (active_slot_key)" in ddl
+
+    def test_enum_is_widened_before_values_are_rewritten(self) -> None:
+        """Strict mode validates a literal against the *current* ENUM definition.
+
+        Writing ``'HELD'`` before ``HELD`` exists in the column's ENUM is an error
+        under ``STRICT_TRANS_TABLES`` (which ``data/database.py`` sets on every
+        connection), so the order must be widen → rewrite → narrow. Asserting the
+        order rather than the presence of each statement is what makes this test
+        catch a reorder that would fail only on a real MySQL server.
+        """
+        ddl = _mysql_ddl("upgrade")
+        widen = ddl.index("ENUM('PENDING', 'HELD'")
+        rewrite = ddl.index("SET status = 'HELD' WHERE status = 'PENDING'")
+        narrow = ddl.index("ENUM('HELD', 'CONFIRMED', 'SEATED'")
+        assert widen < rewrite < narrow, "ENUM widen/rewrite/narrow order is wrong"
+
+    def test_upgrade_is_reversible_in_the_emitted_ddl(self) -> None:
+        """Every column the upgrade adds, the downgrade must drop (and vice versa)."""
+        up, down = _mysql_ddl("upgrade"), _mysql_ddl("downgrade")
+        for column in ("slot_date", "slot_start", "party_size", "version", "active_slot_key"):
+            assert f"ADD COLUMN {column}" in up, f"upgrade does not add {column}"
+            assert f"DROP COLUMN {column}" in down, f"downgrade does not drop {column}"
+        for column in ("reservation_time", "end_time"):
+            assert f"DROP COLUMN {column}" in up, f"upgrade does not retire {column}"
+            assert f"ADD COLUMN {column}" in down, f"downgrade does not restore {column}"
+
+    def test_backfill_snaps_down_to_the_frozen_grid(self) -> None:
+        """1800 s == the contract's 30-minute granularity; FLOOR snaps down.
+
+        Snapping up could move a booking into a slot the guest never asked for;
+        snapping down keeps it inside the window they selected.
+        """
+        ddl = _mysql_ddl("upgrade")
+        assert "/ 1800) * 1800" in ddl
+        assert "FLOOR(" in ddl
+
+    def test_offline_mode_skips_the_row_count_guard(self) -> None:
+        """The unslotted-row guard needs a connection, so it must not run offline.
+
+        It is a *data* guard, not a DDL guard; in offline mode there is nothing to
+        count. Running it anyway is what produced the original crash.
+        """
+        from alembic.migration import MigrationContext
+        from alembic.operations import Operations
+
+        migration = _reservation_migration()
+        context = MigrationContext.configure(dialect_name="mysql", opts={"as_sql": True})
+        with Operations.context(context):
+            # Inside an offline context the helper must report True, which is the
+            # condition _backfill_slots_mysql uses to skip the count.
+            assert migration._is_offline() is True
+            assert migration._is_mysql() is True
