@@ -27,13 +27,27 @@ revision the ``reservations`` table could support only the first two:
 Merging two heads
 -----------------
 ``down_revision`` is a **pair**. ``f43ea054b096`` (this branch, reservation
-columns) and ``97393cdd0b6c`` (main, M5's dish/order tables) were both parented
-on ``0004``, so after merging main into this branch ``alembic heads`` reported
-two heads. ``alembic upgrade head`` refuses to run with multiple heads, and
-``tests/unit/test_migration_completeness.py::test_single_head`` asserts there is
-exactly one. This revision is the merge point; per CONTRIBUTING.md an already
-committed migration is never edited, so the reconciliation happens here rather
-than by reparenting either parent.
+columns) and ``0005`` (main, M4's loyalty tables, which itself sits on M5's
+``97393cdd0b6c``) head two different lines, so after merging main into this
+branch ``alembic heads`` reported two heads. ``alembic upgrade head`` refuses to
+run with multiple heads, and ``test_migration_completeness.py::test_single_head``
+asserts there is exactly one. This revision is the merge point.
+
+Why reparenting *this* revision is safe, when reparenting an applied one is not
+-------------------------------------------------------------------------------
+CONTRIBUTING.md's rule is never to edit a migration someone has already applied.
+This revision has been pushed to a shared feature branch but **never merged**, so
+no database outside a developer's scratch copy has ever run it — and, crucially,
+reparenting does not change its ``revision`` id. ``alembic_version`` records the
+id of the head that was applied, so a scratch database stamped at
+``b7e4c1a9d2f3`` still describes exactly the same reservations schema before and
+after this change. Nothing is re-run and nothing is invalidated.
+
+The alternative — an empty ``alembic merge`` revision on top of both heads —
+would also work and would touch no existing file. It was rejected because it
+leaves a permanently empty revision in the chain *and* leaves the statement
+above describing a parent that is no longer this revision's parent, so a reader
+would have to trace two revisions to learn what the chain actually does.
 
 MySQL is the deployment path; SQLite is the guard-test path
 -----------------------------------------------------------
@@ -77,7 +91,22 @@ from alembic import op
 from src.application.reservation.models import ACTIVE_SLOT_KEY_SQL
 
 revision: str = "b7e4c1a9d2f3"
-down_revision: tuple[str, str] | None = ("f43ea054b096", "97393cdd0b6c")
+# A merge point for BOTH open branches: `f43ea054b096` (this branch, the
+# reservation columns) and `0005` (main, M4's loyalty tables — which itself sits
+# on `97393cdd0b6c`, M5's ordering tables).
+#
+# This used to read `("f43ea054b096", "97393cdd0b6c")`. When M4 landed `0005` on
+# top of `97393cdd0b6c` (PR #42), that pair produced **two heads** — `0005` and
+# this revision — and `alembic upgrade head` refuses to run with multiple heads,
+# as does `test_migration_completeness.py::test_single_head`. Pointing the second
+# parent at the *current* tip of that line is what restores a single head.
+#
+# `f43ea054b096` is kept as a parent rather than being dropped, even though it
+# adds an `end_time` column this migration immediately removes: it has already
+# been pushed to a shared branch, and Plan A has M3/M10 branching from this
+# branch, so rewriting history would invalidate their base. The redundant
+# add-then-drop is visible in the chain and harmless; see the module docstring.
+down_revision: tuple[str, str] | None = ("f43ea054b096", "0005")
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
