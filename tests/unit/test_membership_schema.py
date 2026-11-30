@@ -154,8 +154,9 @@ def test_offline_mysql_migration_owns_auth_tables_only() -> None:
 
 def test_membership_and_loyalty_have_one_linear_migration_head() -> None:
     script = ScriptDirectory.from_config(_alembic_config("sqlite://"))
-    assert script.get_heads() == ["0005"]
+    assert script.get_heads() == ["m4_order_member"]
     assert [revision.revision for revision in script.walk_revisions()] == [
+        "m4_order_member",
         "0005",
         "97393cdd0b6c",
         "0004",

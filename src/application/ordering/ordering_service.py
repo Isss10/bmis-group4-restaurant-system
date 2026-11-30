@@ -1,10 +1,12 @@
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any, cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
+from src.application.membership.loyalty import LoyaltyService, OrderCompletedIn
 from src.application.ordering.models import (
     ALLOWED_TRANSITIONS,
     OrderStatus,
@@ -21,8 +23,8 @@ class OrderingService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    async def submit_order(self, payload: OrderCreateSchema):
-        total_price = 0.0
+    async def submit_order(self, payload: OrderCreateSchema, *, user_id: str | None = None):
+        total_price = Decimal("0.00")
         order_items = []
 
         for item in payload.items:
@@ -30,7 +32,7 @@ class OrderingService:
             if not dish:
                 raise ValueError(f"Dish with id {item.dish_id} not found")
 
-            item_total = float(dish.price) * item.quantity
+            item_total = Decimal(str(dish.price)) * item.quantity
             total_price += item_total
 
             order_items.append(OrderItem(dish_id=dish.id, quantity=item.quantity, price=dish.price))
@@ -39,6 +41,7 @@ class OrderingService:
             raise ValueError("Order must contain at least one item")
 
         new_order = Order(
+            user_id=user_id,
             customer_name=payload.customer_name,
             total_price=total_price,
             status="pending",
@@ -86,7 +89,15 @@ class OrderingService:
             for row in rows
         ]
 
-    def set_order_status(self, order_id: int, status: OrderStatus) -> dict[str, Any] | None:
+    def set_order_status(
+        self,
+        order_id: int,
+        status: OrderStatus,
+        *,
+        actor_id: str,
+        actor_role: str,
+        request_id: str | None,
+    ) -> dict[str, Any] | None:
         """Advance one order. None => not found; illegal jump => ApiError 20003.
 
         Existence is checked before the state machine so PATCH on an unknown id
@@ -102,6 +113,14 @@ class OrderingService:
             raise illegal_transition(f"{current.value} -> {status.value}")
         row.status = status.value
         db.flush()  # commit is owned by StaffService's session_scope()
+        if status == OrderStatus.COMPLETED and row.user_id is not None:
+            LoyaltyService(db).award_completed_order(
+                OrderCompletedIn(user_id=row.user_id, paid_amount=Decimal(str(row.total_price))),
+                order_id=str(row.id),
+                actor_id=actor_id,
+                actor_role=actor_role,
+                request_id=request_id,
+            )
         return {
             "id": int(row.id),
             "customer_name": str(row.customer_name),
