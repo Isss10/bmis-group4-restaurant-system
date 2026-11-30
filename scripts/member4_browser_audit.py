@@ -62,10 +62,7 @@ def main():
                     order = session.scalars(select(Order)).one()
                     assert order.customer_name == "Browser checkout" and order.total_price == 25
                 page.route("**/api/v1/orders/menu", lambda route: route.abort())
-                page.reload()
-                page.wait_for_function(
-                    "document.querySelectorAll('.food-item').length > 0 || document.querySelector('[role=alert]')"
-                )
+                page.reload(wait_until="networkidle")
                 print(
                     json.dumps(
                         {
