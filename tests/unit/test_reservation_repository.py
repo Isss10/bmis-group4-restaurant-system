@@ -50,7 +50,7 @@ from itertools import pairwise
 from typing import Any
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -1637,3 +1637,216 @@ class TestMigrationMySqlDdl:
             # condition _backfill_slots_mysql uses to skip the count.
             assert migration._is_offline() is True
             assert migration._is_mysql() is True
+
+
+# ---------------------------------------------------------------------------
+# The migration must backfill real rows on SQLite, not only on MySQL
+# ---------------------------------------------------------------------------
+
+
+class TestMigrationBackfillOnSQLite:
+    """The SQLite branch has to carry data through the schema change.
+
+    The first version of this migration assumed SQLite only ever sees an empty
+    table, so it skipped the backfill and added the NOT NULL slot columns
+    directly. That assumption is wrong and cost a debugging round:
+    ``test_main_database_upgrade_and_module_rollback_preserve_business_data``
+    (M10's guard) seeds reservation rows at ``0003`` and upgrades past this
+    revision on SQLite, so the copy step hit rows with no slot value.
+
+    These tests seed legacy rows and run the real migration chain, pinning the
+    behaviour the deployment path depends on: the slot is derived from
+    ``reservation_time``, snapped DOWN to the frozen 30-minute grid, ``PENDING``
+    becomes ``HELD``, the placeholders are removed so the model and the table do
+    not drift, and a downgrade still reconstructs ``reservation_time`` instead of
+    blanking it.
+    """
+
+    @staticmethod
+    def _config(url: str) -> Any:
+        from argparse import Namespace
+        from pathlib import Path
+
+        from alembic.config import Config
+
+        root = Path(__file__).resolve().parents[2]
+        config = Config(str(root / "alembic.ini"))
+        config.set_main_option("script_location", str(root / "src" / "data" / "migration"))
+        config.cmd_opts = Namespace(x=[f"url={url}"])  # type: ignore[assignment]
+        return config
+
+    def _seed_legacy_rows(self, url: str) -> None:
+        """Upgrade to 0003 and insert rows in the *old* range-based shape."""
+        from alembic import command
+        from sqlalchemy import text as sa_text
+
+        command.upgrade(self._config(url), "0003")
+        engine = create_engine(url)
+        try:
+            with engine.begin() as conn:
+                # One on-grid time and one off-grid (19:47) so the downward snap
+                # is observable, plus both legacy statuses so the PENDING rewrite
+                # is observable.
+                conn.execute(
+                    sa_text(
+                        "INSERT INTO reservations "
+                        "(id, user_id, table_id, reservation_time, status, created_at) "
+                        "VALUES (51, 'u1', 3, '2026-11-23 12:00:00', 'CONFIRMED', "
+                        "'2026-11-08 12:00:00')"
+                    )
+                )
+                conn.execute(
+                    sa_text(
+                        "INSERT INTO reservations "
+                        "(id, user_id, table_id, reservation_time, status, created_at) "
+                        "VALUES (52, 'u2', 4, '2026-11-24 19:47:00', 'PENDING', "
+                        "'2026-11-09 12:00:00')"
+                    )
+                )
+        finally:
+            engine.dispose()
+
+    def test_upgrade_with_existing_rows_backfills_the_slot(self, tmp_path: Any) -> None:
+        """The case that broke: upgrading a non-empty table must succeed."""
+        from alembic import command
+
+        url = f"sqlite:///{(tmp_path / 'backfill.db').as_posix()}"
+        self._seed_legacy_rows(url)
+
+        command.upgrade(self._config(url), "head")
+
+        engine = create_engine(url)
+        try:
+            with engine.connect() as conn:
+                rows = dict(
+                    conn.execute(
+                        text("SELECT id, slot_date || ' ' || slot_start FROM reservations")
+                    ).all()
+                )
+        finally:
+            engine.dispose()
+
+        assert rows[51] == "2026-11-23 12:00:00"
+        assert rows[52] == "2026-11-24 19:30:00"
+
+    def test_off_grid_time_snaps_down_not_up(self, tmp_path: Any) -> None:
+        """19:47 must land on 19:30, not 20:00.
+
+        Snapping up would move a booking into a slot the guest never asked for;
+        snapping down keeps it inside the window they selected.
+        """
+        from alembic import command
+
+        url = f"sqlite:///{(tmp_path / 'snap.db').as_posix()}"
+        self._seed_legacy_rows(url)
+        command.upgrade(self._config(url), "head")
+
+        engine = create_engine(url)
+        try:
+            with engine.connect() as conn:
+                slot_start = conn.execute(
+                    text("SELECT slot_start FROM reservations WHERE id = 52")
+                ).scalar_one()
+        finally:
+            engine.dispose()
+
+        assert str(slot_start).startswith("19:30:00")
+
+    def test_pending_is_rewritten_to_held(self, tmp_path: Any) -> None:
+        """The legacy vocabulary must not survive into the seven-state column."""
+        from alembic import command
+
+        url = f"sqlite:///{(tmp_path / 'status.db').as_posix()}"
+        self._seed_legacy_rows(url)
+        command.upgrade(self._config(url), "head")
+
+        engine = create_engine(url)
+        try:
+            with engine.connect() as conn:
+                statuses = {
+                    row[0] for row in conn.execute(text("SELECT status FROM reservations")).all()
+                }
+        finally:
+            engine.dispose()
+
+        assert statuses == {"CONFIRMED", "HELD"}
+        assert "PENDING" not in statuses
+
+    def test_migrated_columns_match_the_model(self, tmp_path: Any) -> None:
+        """No leftover placeholder columns: the table and the ORM model agree.
+
+        The two-pass rebuild adds constant server defaults purely to make NOT NULL
+        columns addable, then drops them. If a placeholder survived, autogenerate
+        would report drift on every run and someone would eventually "fix" it by
+        regenerating a migration that damages the real schema.
+        """
+        from alembic import command
+        from sqlalchemy import inspect
+
+        url = f"sqlite:///{(tmp_path / 'shape.db').as_posix()}"
+        self._seed_legacy_rows(url)
+        command.upgrade(self._config(url), "head")
+
+        engine = create_engine(url)
+        try:
+            migrated = {c["name"] for c in inspect(engine).get_columns("reservations")}
+        finally:
+            engine.dispose()
+
+        expected = {c.name for c in Reservation.__table__.columns}
+        assert migrated == expected, (
+            f"only in migration: {sorted(migrated - expected)}; "
+            f"only in model: {sorted(expected - migrated)}"
+        )
+
+    def test_downgrade_reconstructs_reservation_time(self, tmp_path: Any) -> None:
+        """A downgrade must not blank every booking's time.
+
+        The single-pass version dropped ``slot_date``/``slot_start`` in the same
+        rebuild that added ``reservation_time``, so there was nothing left to
+        derive the times from and every row came back NULL. A downgrade is an
+        emergency path, but silently losing data on it is not acceptable.
+        """
+        from alembic import command
+
+        url = f"sqlite:///{(tmp_path / 'down.db').as_posix()}"
+        self._seed_legacy_rows(url)
+        command.upgrade(self._config(url), "head")
+        command.downgrade(self._config(url), "f43ea054b096")
+
+        engine = create_engine(url)
+        try:
+            with engine.connect() as conn:
+                rows = dict(
+                    conn.execute(text("SELECT id, reservation_time FROM reservations")).all()
+                )
+        finally:
+            engine.dispose()
+
+        assert rows[51] is not None and str(rows[51]).startswith("2026-11-23 12:00:00")
+        # 19:47 came back as 19:30: the original minute is lost to the grid, which
+        # is the documented, accepted lossiness of a downgrade.
+        assert rows[52] is not None and str(rows[52]).startswith("2026-11-24 19:30:00")
+
+    def test_full_round_trip_preserves_row_count(self, tmp_path: Any) -> None:
+        """upgrade -> downgrade -> upgrade -> base must not lose or duplicate rows."""
+        from alembic import command
+        from sqlalchemy import inspect
+
+        url = f"sqlite:///{(tmp_path / 'roundtrip.db').as_posix()}"
+        self._seed_legacy_rows(url)
+        config = self._config(url)
+
+        command.upgrade(config, "head")
+        command.downgrade(config, "0003")
+        command.upgrade(config, "head")
+
+        engine = create_engine(url)
+        try:
+            with engine.connect() as conn:
+                assert conn.execute(text("SELECT COUNT(*) FROM reservations")).scalar_one() == 2
+            command.downgrade(config, "base")
+            with engine.connect() as conn:
+                assert set(inspect(conn).get_table_names()) == {"alembic_version"}
+        finally:
+            engine.dispose()

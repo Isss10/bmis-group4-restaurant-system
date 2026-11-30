@@ -49,16 +49,28 @@ leaves a permanently empty revision in the chain *and* leaves the statement
 above describing a parent that is no longer this revision's parent, so a reader
 would have to trace two revisions to learn what the chain actually does.
 
-MySQL is the deployment path; SQLite is the guard-test path
------------------------------------------------------------
+MySQL is the deployment path, but SQLite must carry data too
+-------------------------------------------------------------
 CI runs ``alembic upgrade head`` / ``downgrade base`` against a real MySQL 8
-(ci.yml, test-integration). The SQLite path exists only so the unit-job guards
-``test_migration_completeness`` and ``test_migrations_are_reversible`` can run
-the chain without infrastructure — and both run it against an **empty** database.
-So the row-backfill logic (deriving slots from legacy ``reservation_time``) is
-MySQL-only: on the deployment target a table may already hold rows, while on the
-SQLite guard path it provably does not. The SQLite branch therefore rebuilds the
-table straight to the final schema in one ``batch_alter_table`` pass.
+(ci.yml, test-integration). The SQLite path serves the unit-job guards
+``test_migration_completeness`` and ``test_migrations_are_reversible``, which run
+the whole chain without infrastructure.
+
+It would be tempting to assume SQLite only ever sees an empty table and therefore
+skip the backfill there. **That assumption is wrong and cost a debugging round.**
+``test_main_database_upgrade_and_module_rollback_preserve_business_data`` (M10)
+seeds reservation rows at ``0003`` and then upgrades past this revision on SQLite,
+so the SQLite branch has to backfill real rows exactly as MySQL does — otherwise
+the NOT NULL slot columns reject the copy and the whole unit job fails.
+
+Both dialects therefore implement the same three-step shape: derive
+``slot_date``/``slot_start`` from the legacy ``reservation_time``, snap down to the
+frozen 30-minute grid, then refuse to continue on any row that could not be
+slotted. Only the SQL spelling differs (``SEC_TO_TIME``/``TIME_TO_SEC`` on MySQL,
+``strftime`` arithmetic on SQLite); see ``_BACKFILL_SLOTS_SQL`` and
+``_BACKFILL_SLOTS_SQLITE``, which sit side by side so the two grids cannot drift.
+``_upgrade_sqlite``'s docstring explains the pass structure SQLite's restrictions
+force.
 
 The generated column
 --------------------
@@ -149,10 +161,50 @@ _BACKFILL_SLOTS_SQL = """
 
 _COUNT_UNSLOTTED_SQL = "SELECT COUNT(*) FROM reservations WHERE slot_date IS NULL"
 
+# The SQLite spelling of the same backfill. SQLite has no SEC_TO_TIME /
+# TIME_TO_SEC / CAST(... AS DATE), so the 30-minute downward snap is rebuilt from
+# strftime parts: hour*3600 + minute*60, integer-divided by 1800 and multiplied
+# back. `TIME(seconds, 'unixepoch')` renders that as 'HH:MM:SS', which is what the
+# Time column stores. Keeping this next to the MySQL version means the two grids
+# cannot drift — both snap DOWN, both use 1800 seconds.
+_BACKFILL_SLOTS_SQLITE = """
+    UPDATE reservations
+       SET slot_date  = DATE(reservation_time),
+           slot_start = TIME(
+               (CAST(STRFTIME('%H', reservation_time) AS INTEGER) * 3600
+                + CAST(STRFTIME('%M', reservation_time) AS INTEGER) * 60)
+               / 1800 * 1800,
+               'unixepoch'
+           ),
+           party_size = 2,
+           version    = 1,
+           updated_at = COALESCE(updated_at, created_at, reservation_time)
+     WHERE reservation_time IS NOT NULL
+"""
+
+# The placeholders pass 1 adds so the NOT NULL columns are addable to a
+# non-empty table (SQLite rejects a NOT NULL column with no default). They are
+# constant literals because a server default cannot reference another column, so
+# the placeholder cannot itself be the backfill. `_SQLITE_PLACEHOLDER_DATE` is
+# also the sentinel the unslotted-row guard looks for: a row the backfill could
+# not slot keeps the epoch date, which no legitimate booking can have.
+_SQLITE_PLACEHOLDER_DATE = "1970-01-01"
+_SQLITE_PLACEHOLDER_TIME = "00:00:00"
+
 _RESTORE_TIMES_SQL = """
     UPDATE reservations
        SET reservation_time = TIMESTAMP(slot_date, slot_start),
            end_time         = TIMESTAMP(slot_date, slot_start) + INTERVAL 120 MINUTE
+"""
+
+# The SQLite spelling of the same restore. SQLite has no TIMESTAMP() function, so
+# the slot is concatenated into the 'YYYY-MM-DD HH:MM:SS' text form DATETIME
+# expects; '+120 minutes' reproduces the old two-hour default occupancy window.
+_RESTORE_TIMES_SQLITE = """
+    UPDATE reservations
+       SET reservation_time = DATETIME(slot_date || ' ' || slot_start),
+           end_time         = DATETIME(slot_date || ' ' || slot_start, '+120 minutes')
+     WHERE reservation_time IS NULL
 """
 
 
@@ -255,21 +307,121 @@ def _upgrade_mysql() -> None:
 
 
 def _upgrade_sqlite() -> None:
-    """Rebuild to the final schema in one pass (empty guard-test database).
+    """Rebuild to the final schema, surviving a table that already has rows.
 
     SQLite supports neither ``ALTER COLUMN`` nor ``DROP CONSTRAINT``, so the
     change goes through ``batch_alter_table(recreate="always")``: create the new
-    table, copy rows, rename. The guard tests run this against an empty database
-    (see the module docstring), so NOT NULL columns need no server default here.
+    table, copy rows, rename.
+
+    This runs in **two passes**, which looks wasteful but is forced by three
+    separate SQLite restrictions, each verified against 3.50.4:
+
+    * A NOT NULL column cannot be added to a non-empty table without a server
+      default (``Cannot add a NOT NULL column with default value NULL``).
+    * That default must be a **constant literal**. ``CURRENT_TIMESTAMP`` is
+      rejected (``cannot add a column with non-constant default``), and a default
+      may not reference another column, so the placeholder cannot itself be the
+      backfill. Hence: pass 1 adds constant placeholders while ``reservation_time``
+      still exists, an UPDATE derives the real slot from it, and pass 2 drops both
+      the retired range columns and the placeholders.
+    * The §5.3 generated column can only appear in a ``CREATE TABLE``, never in an
+      ``ALTER TABLE``: SQLite rejects ``ADD COLUMN ... STORED`` outright (only
+      VIRTUAL is addable, and the model declares STORED so the two dialect paths
+      must not diverge). It therefore goes into the **final** rebuild — added any
+      earlier and that rebuild's ``INSERT ... SELECT`` would try to write it and
+      fail.
+
+    Backfilling on SQLite is not optional. The unit-job guard
+    ``test_main_database_upgrade_and_module_rollback_preserve_business_data``
+    (M10) seeds rows at ``0003`` and upgrades past this revision, so this path is
+    exercised with real data on every pull request.
     """
     op.execute("UPDATE reservations SET status = 'HELD' WHERE status = 'PENDING'")
 
+    # Pass 1: add the new columns, keeping reservation_time for the backfill.
+    # `recreate="always"` forces the copy-and-rename path so every operation
+    # lands as one atomic rebuild rather than a sequence of half-applied ALTERs.
+    #
+    # The generated column is deliberately NOT added here. Batch mode copies data
+    # with `INSERT INTO _alembic_tmp (...) SELECT ... FROM reservations`, and once
+    # the source table has a generated column that statement lists it — which
+    # SQLite rejects with "cannot INSERT into generated column". It goes into the
+    # *final* rebuild instead; see pass 2 for why that placement is the only one
+    # SQLite permits.
     with op.batch_alter_table("reservations", recreate="always") as batch_op:
-        batch_op.add_column(sa.Column("slot_date", sa.Date(), nullable=False))
-        batch_op.add_column(sa.Column("slot_start", sa.Time(), nullable=False))
-        batch_op.add_column(sa.Column("party_size", sa.Integer(), nullable=False))
-        batch_op.add_column(sa.Column("version", sa.Integer(), nullable=False))
+        batch_op.add_column(
+            sa.Column(
+                "slot_date",
+                sa.Date(),
+                nullable=False,
+                server_default=_SQLITE_PLACEHOLDER_DATE,
+            )
+        )
+        batch_op.add_column(
+            sa.Column(
+                "slot_start",
+                sa.Time(),
+                nullable=False,
+                server_default=_SQLITE_PLACEHOLDER_TIME,
+            )
+        )
+        batch_op.add_column(
+            sa.Column("party_size", sa.Integer(), nullable=False, server_default=sa.text("2"))
+        )
+        batch_op.add_column(
+            sa.Column("version", sa.Integer(), nullable=False, server_default=sa.text("1"))
+        )
         batch_op.add_column(sa.Column("updated_at", sa.DateTime(), nullable=True))
+        batch_op.alter_column(
+            "status",
+            existing_type=sa.Enum(*_NEW_STATUSES, name="reservationstatus"),
+            existing_nullable=False,
+        )
+
+    # Derive the real slot from reservation_time, snapped DOWN to the frozen
+    # 30-minute grid. Snapping up could move a booking into a slot the guest
+    # never asked for; snapping down keeps it inside the window they selected.
+    op.execute(sa.text(_BACKFILL_SLOTS_SQLITE))
+
+    # Refuse to continue on a row that cannot be slotted: a reservation with no
+    # slot is invisible to the availability query and to the unique constraint,
+    # which is how a table gets double-booked. Bound parameter rather than an
+    # interpolated literal, so this cannot drift from the placeholder the
+    # add_column above uses (and so the file stays free of concatenated SQL, per
+    # ARCHITECTURE.md §10 A03).
+    unslotted = (
+        op.get_bind()
+        .execute(
+            sa.text("SELECT COUNT(*) FROM reservations WHERE slot_date = :placeholder").bindparams(
+                placeholder=_SQLITE_PLACEHOLDER_DATE
+            )
+        )
+        .scalar_one()
+    )
+    if unslotted:
+        raise RuntimeError(
+            f"{unslotted} reservation row(s) have no usable reservation_time and "
+            "cannot be backfilled into slot_date/slot_start. Resolve or delete "
+            "them before running this migration."
+        )
+
+    # Pass 2: retire the range columns, and add the §5.3 generated column —
+    # **in the same, final rebuild**, which is the only way SQLite allows it:
+    #
+    # * `ALTER TABLE ... ADD COLUMN ... STORED` is rejected outright ("cannot add
+    #   a STORED column"); SQLite permits only VIRTUAL there, and the model
+    #   declares STORED so the two paths must not diverge.
+    # * A batch rebuild *after* the column exists copies data with
+    #   `INSERT INTO _tmp (...) SELECT ...`, which lists the generated column and
+    #   fails with "cannot INSERT into generated column".
+    #
+    # Adding it in the last rebuild avoids both: the new table is CREATEd with the
+    # STORED column (legal), while the rows are copied from a source that does not
+    # have it yet, so it is never in the INSERT column list and the database
+    # computes every value itself.
+    with op.batch_alter_table("reservations", recreate="always") as batch_op:
+        batch_op.drop_column("end_time")
+        batch_op.drop_column("reservation_time")
         batch_op.add_column(
             sa.Column(
                 "active_slot_key",
@@ -278,15 +430,19 @@ def _upgrade_sqlite() -> None:
                 nullable=True,
             )
         )
-        batch_op.alter_column(
-            "status",
-            existing_type=sa.Enum(*_NEW_STATUSES, name="reservationstatus"),
-            existing_nullable=False,
-        )
-        batch_op.drop_column("end_time")
-        batch_op.drop_column("reservation_time")
+        # The pass-1 placeholders are now redundant; drop them so the final DDL
+        # matches the model (autogenerate would otherwise report drift).
+        batch_op.alter_column("slot_date", existing_type=sa.Date(), server_default=None)
+        batch_op.alter_column("slot_start", existing_type=sa.Time(), server_default=None)
+        batch_op.alter_column("party_size", existing_type=sa.Integer(), server_default=None)
+        batch_op.alter_column("version", existing_type=sa.Integer(), server_default=None)
         batch_op.create_unique_constraint(_UNIQUE_INDEX, ["active_slot_key"])
         batch_op.create_index(_SLOT_INDEX, ["slot_date", "table_id"], unique=False)
+
+    # No batch rebuild may follow this point — see the comment above. The unique
+    # index is built over data that already exists, so if the backfilled rows held
+    # two active reservations for one slot it fails loudly here rather than
+    # shipping a table whose constraint its own data already violates.
 
 
 def downgrade() -> None:
@@ -338,19 +494,52 @@ def _downgrade_mysql() -> None:
 
 
 def _downgrade_sqlite() -> None:
+    """Rebuild back to the range model, in two passes.
+
+    Pass 1 adds the restored columns **nullable** and keeps ``slot_date`` /
+    ``slot_start``; an UPDATE then derives ``reservation_time`` from them; pass 2
+    tightens the columns and drops the slot ones.
+
+    Doing it in one pass — as this originally did — added NOT NULL columns with no
+    default (rejected on a non-empty table) *and* dropped the source columns in the
+    same rebuild, so there was nothing left to derive the times from. A downgrade
+    is an emergency path, but silently blanking every booking's time is not an
+    acceptable emergency path.
+
+    Still lossy by design: seven states collapse onto three, and ``reservation_time``
+    lands on the slot start, losing the original minute within the 30-minute grid.
+    """
+    op.execute(
+        "UPDATE reservations SET status = 'PENDING' "
+        "WHERE status IN ('HELD', 'SEATED', 'COMPLETED', 'NO_SHOW', 'EXPIRED')"
+    )
+
+    # Pass 1: nullable, and slot_date/slot_start still present as the source.
     with op.batch_alter_table("reservations", recreate="always") as batch_op:
-        batch_op.add_column(sa.Column("reservation_time", sa.DateTime(), nullable=False))
-        batch_op.add_column(sa.Column("end_time", sa.DateTime(), nullable=False))
-        batch_op.alter_column(
-            "status",
-            existing_type=sa.Enum("PENDING", "CONFIRMED", "CANCELLED", name="reservationstatus"),
-            existing_nullable=False,
-        )
+        batch_op.add_column(sa.Column("reservation_time", sa.DateTime(), nullable=True))
+        batch_op.add_column(sa.Column("end_time", sa.DateTime(), nullable=True))
         batch_op.drop_index(_SLOT_INDEX)
         batch_op.drop_constraint(_UNIQUE_INDEX, type_="unique")
         batch_op.drop_column("active_slot_key")
         batch_op.drop_column("updated_at")
         batch_op.drop_column("version")
         batch_op.drop_column("party_size")
+
+    # Derive the times from the slot before the slot columns disappear.
+    op.execute(sa.text(_RESTORE_TIMES_SQLITE))
+
+    # Pass 2: narrow the status ENUM back to three and drop the slot columns.
+    with op.batch_alter_table("reservations", recreate="always") as batch_op:
+        batch_op.alter_column(
+            "status",
+            existing_type=sa.Enum("PENDING", "CONFIRMED", "CANCELLED", name="reservationstatus"),
+            existing_nullable=False,
+        )
+        batch_op.alter_column(
+            "reservation_time", existing_type=sa.DateTime(), existing_nullable=True, nullable=False
+        )
+        batch_op.alter_column(
+            "end_time", existing_type=sa.DateTime(), existing_nullable=True, nullable=False
+        )
         batch_op.drop_column("slot_start")
         batch_op.drop_column("slot_date")

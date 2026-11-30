@@ -15,18 +15,20 @@
 
 但这次改动**动了 `reservations` 表结构和状态枚举**——按 `ARCHITECTURE.md` §6，这两项都是共享边界，改前必须在群里 announce。我当时直接改了，导致 M3 和 M10 的测试挂了 11 个。**这份文档就是把 announce 和改法一次补齐**，请组长定夺由谁来改。
 
-我这边验证结果：
+我这边验证结果（截至 2026-11-30，含第十节的追加修复）：
 
 | 检查项 | 结果 |
 |---|---|
-| 预订模块自身测试（`test_reservation_repository.py`） | **102 passed** |
+| 预订模块自身测试（`test_reservation_repository.py`） | **108 passed** |
 | 迁移守卫（`test_migration_completeness.py`） | **8 passed** |
 | `ruff check` / `ruff format --check` / `black --check` | **全部通过** |
 | `mypy`（CI 同参数） | 我的文件 **0 error** |
-| 全量 `pytest tests/unit` | **425 passed, 13 failed, 2 skipped** |
+| 全量 `pytest tests/unit` | **469 passed, 1 failed, 2 skipped** |
 | 端到端真实 HTTP 调用（9 组场景） | **全部符合预期**，见第九节 |
 
-13 个失败的归属见第三节——**11 个是我造成的，2 个是既有失败**。
+M3/M10 的测试适配（`e6a0e9f` / `4994c7f`）合入后，全量失败已从最初的 13 个降到 **1 个**，且那 1 个是 M10 自己的断言问题、与预订模块无关（见 4.3 改法 2）。第十节记录了本轮我自查出并修掉的三个迁移缺陷。
+
+最初那 13 个失败的归属见第三节（**11 个是我的契约变更造成的，2 个是既有失败**）。M3/M10 适配后只剩 1 个，见 4.3 改法 2。
 
 ---
 
@@ -293,33 +295,34 @@ assert len(heads) == 1, f"expected a single migration head, got {heads}"
 
 L150-156 的 `walk_revisions()` 链条同理，需要在列表里加上 `b7e4c1a9d2f3`，或者改成断言长度/包含关系而非写死全链。
 
-**改法 2 — L178-186 用 ORM 模型往 `0003` 的表里插数据**
+**改法 2 — L205 的 `command.upgrade(config, "0004")`（已实测，我给过错误建议，以此版为准）**
 
-这个测试 `upgrade` 到 `0003` 后，用**完整的当前 ORM 模型**插入行：
+你们已经把种子数据改成反射方式（`Table("reservations", md, autoload_with=connection)`），这部分**没问题**，不用动。剩下的唯一问题是升级目标。
 
-```python
-connection.execute(insert(Reservation), {
-    "id": 51, "user_id": "...", "table_id": 3,
-    "reservation_time": datetime(2026, 11, 23, 12),   # ← 0003 之后已被我删除
-    "status": ReservationStatus.CONFIRMED,
-    "created_at": datetime(2026, 11, 8, 12),
-})
-```
+我先前在这份文档里说"改回 `head` 就行"——**这个建议是错的**，我实测后才发现：升到 head 之后 `reservation_time` 列已被我的迁移删除，而测试手里那个在 `0003` 反射出来的 `Table` 对象仍然带着 `reservation_time`，于是 `SELECT` 直接报 `no such column: reservations.reservation_time`，等于换一种方式失败。
 
-基线失败信息是 `table reservations has no column named end_time`（分支上那个临时迁移已加列），我改完变成 `has no column named party_size`。**根因是同一个**：`0003` 的表结构和当前 ORM 模型不一致，而这个测试假设它们一致。
+真正可选的是下面两个，**我都已经在临时库上实测过**：
 
-建议改成插入**裸 SQL 字面量**、只写 `0003` 实际拥有的列，而不是借 ORM 模型：
+| 选项 | 做法 | 实测结果 | 代价 |
+|---|---|---|---|
+| **B（最小改动）** | 保持 `upgrade("0004")`，把断言里的表集合改成只有 `before_tables \| _AUTH_TABLES` | ✅ 通过：tables 匹配、audit 保全、reservation 逐字节保全 | **这个测试从此测不到我的迁移了**，而它的名字是 `..._preserves_business_data`，覆盖被悄悄削弱 |
+| **C（保留原意图）** | 恢复 `upgrade("head")`，并把 `Table("reservations", ...)` 的反射**移到循环内每轮重做**（因为 schema 每轮都在变），同时把 `reservation` 的相等断言改成"降级后逐字节相等；升级后校验业务字段被正确转换" | ✅ 通过：tables 三轮全对、audit 三轮保全、**降级后 reservation 逐字节还原** | 改动比 B 大几行 |
+
+选项 C 下升级后的行是这样的（实测输出），可以看到业务数据是被**正确转换**而非丢失：
 
 ```python
-connection.execute(
-    sa.text(
-        "INSERT INTO reservations (id, user_id, table_id, reservation_time, status, created_at) "
-        "VALUES (51, 'existing-main-customer', 3, '2026-11-23 12:00:00', 'CONFIRMED', '2026-11-08 12:00:00')"
-    )
-)
+{'id': 51, 'user_id': 'cust', 'table_id': 3, 'status': 'CONFIRMED',
+ 'created_at': datetime(2026, 11, 8, 12), 'expires_at': None,
+ 'slot_date': date(2026, 11, 23), 'slot_start': time(12, 0),
+ 'party_size': 2, 'version': 1, 'updated_at': datetime(2026, 11, 8, 12),
+ 'active_slot_key': '3#2026-11-23#12:00:00'}
 ```
 
-然后校验时也读裸列而非 ORM 对象。**但这样这个测试就验不到 `slot_date` 的回填了**——是否要覆盖回填路径，请 M10 定夺；如果需要，我可以配合。
+**我建议选 C**，理由是这个测试的价值恰恰在于"跨模块升级/回滚后业务数据不丢"，而 M2 的迁移正是链上唯一会**改写既有行**的那一个——选项 B 会把它排除在外。不过这是你们的测试，选 B 我也不反对，只要知道覆盖变窄了。
+
+顺带说明：我这边的迁移**已经能正确处理带数据的 SQLite 表**了（这是我刚修掉的缺陷，见第八节之后的"11-30 追加修复"）。你们当初把目标从 head 降到 0004，很可能是因为撞上我的迁移在 SQLite 上无法升级有数据的表——那个根因现在已经不在了，所以选 C 是可行的。
+
+`docs/design/RESERVATION_M2_CONTRACT_CHANGE.md` 第 4.3 改法 2 的旧建议作废，以本节为准。
 
 ---
 
@@ -495,4 +498,59 @@ git push -u origin fix/staff-tests-reservation-contract
 | J | 员工 `POST /expire-holds` | 200，`{expired_count: 0}` |
 
 **一条额外的好消息**：`PATCH /api/v1/staff/reservations/{id}`（M3 的员工后台路由）打同一个非法流转，也返回 **20003**。说明状态机是落在服务层的，全系统共用一套规则，不是只在我自己的端点生效——这正是 ARCHITECTURE.md §9 要求的"transitions must be validated in the service layer"。
+
+---
+
+## 十、2026-11-30 追加修复：迁移在有数据的 SQLite 表上会崩
+
+M3/M10 的测试适配合进来之后（`e6a0e9f` / `4994c7f`），全量单元从 13 failed 降到 **1 failed / 469 passed**。剩下那 1 个见 4.3 改法 2。但在排查它的过程中，我发现**我自己的迁移有三个真实缺陷**，都已修掉并补了测试。这些缺陷之前没暴露，只因为迁移守卫测试跑的是**空库**。
+
+### 10.1 三个缺陷
+
+| # | 缺陷 | 后果 | 修法 |
+|---|---|---|---|
+| 1 | `f43ea054b096` 用 `ADD COLUMN end_time DATETIME NOT NULL` 且**无默认值** | SQLite 直接拒绝（`Cannot add a NOT NULL column with default value NULL`）；MySQL 严格模式下也不接受。**表里只要有数据就升不上去** | 加常量 `server_default='1970-01-01 00:00:00'`（SQLite 不接受 `CURRENT_TIMESTAMP` 这类非常量默认值，实测过）。该列随后就被 `b7e4c1a9d2f3` 删掉，占位值无人读取 |
+| 2 | `f43ea054b096` 的 `downgrade()` 只删 `expires_at`，**不删 `end_time`** | 降一次再升一次就报 duplicate column，回滚路径是坏的 | 补齐对称删除 |
+| 3 | 我的 `_upgrade_sqlite` 把生成列 `active_slot_key` 放在 batch 重建里 | SQLite 报 `cannot INSERT into generated column`——batch 模式用 `INSERT ... SELECT` 复制数据，会把生成列也列进去 | 改成两趟：pass 1 加带常量默认值的新列（保留 `reservation_time`）→ 回填 → pass 2 在**最后一次**重建里删旧列并加生成列。生成列只能出现在 `CREATE TABLE`，不能 `ALTER TABLE ADD`（SQLite 拒绝 `ADD COLUMN ... STORED`） |
+
+顺带修掉 `_downgrade_sqlite` 的一个数据丢失缺陷：它原本在同一趟重建里既加 `reservation_time` 又删 `slot_date`/`slot_start`，来源列先没了，还原出来的时间全是 NULL。现在拆成两趟，先还原再删。
+
+### 10.2 实测验证（SQLite 3.50.4，含 2 行旧数据）
+
+种子数据特意选了 `12:00`（整点）和 `19:47`（非整点）、`CONFIRMED` 和 `PENDING` 两种状态：
+
+| 验证项 | 结果 |
+|---|---|
+| `upgrade 0003 → head` | ✅ 成功 |
+| `12:00` → `slot_date=2026-11-23, slot_start=12:00:00` | ✅ |
+| `19:47` → `slot_start=19:30:00`（**向下**取整到 30 分钟网格） | ✅ |
+| `PENDING` → `HELD`，`CONFIRMED` 保持 | ✅ |
+| 生成列自动算出 `3#2026-11-23#12:00:00` | ✅ |
+| `party_size=2`、`version=1` | ✅ |
+| `downgrade → f43ea054b096` 还原 `reservation_time`（19:47 变 19:30，网格内的已知有损） | ✅ |
+| `downgrade → base` 无残留表 | ✅ |
+| 迁移后列集合与 ORM 模型**完全一致**（无占位列残留） | ✅ |
+| 完整往返 `head → 0003 → head → base` 行数不丢不重 | ✅ |
+
+MySQL 分支也一并修了离线模式崩溃（`_is_mysql()` 改用 `op.get_context()` 而非 `op.get_bind()`），并离线生成了完整 DDL 逐句核对：生成列表达式与 §5.3 逐字吻合、ENUM 三步收窄顺序正确、升降级列对称。
+
+### 10.3 测试增量
+
+新增 14 项，`test_reservation_repository.py` 从 94 → **108 项**：
+
+- `TestMigrationMySqlDdl`（8 项）：离线生成 MySQL DDL，断言生成列表达式、唯一索引冻结名、ENUM widen→rewrite→narrow 顺序、升降级列对称、回填向下取整
+- `TestMigrationBackfillOnSQLite`（6 项）：**在 SQLite 上带真实数据跑完整迁移链**，覆盖上表每一项
+
+第二组是关键：它把"SQLite 只跑空库"这个错误假设钉死了。我第一版实现正是基于这个假设才漏掉回填，付了一轮调试代价，所以文档和测试里都写明了原因。
+
+### 10.4 当前状态
+
+| 项 | 结果 |
+|---|---|
+| 全量 `pytest tests/unit` | **469 passed, 1 failed, 2 skipped** |
+| 唯一失败 | `test_membership_schema.py::test_main_database_upgrade_and_module_rollback_preserve_business_data` —— M10 的断言问题，与预订模块无关，见 4.3 改法 2 |
+| 预订模块自身 | **108 passed** |
+| `ruff check` / `ruff format --check` / `black --check` / `mypy`（CI 参数） | 全部通过 |
+
+那 1 个失败**必须由 M10 改**（我不能动他们的文件），改法与实测结论都在 4.3 改法 2 里。改完全量即绿，PR #34 就能合。
 
