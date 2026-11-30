@@ -434,3 +434,32 @@ class TestUpdateOrderStatus:
         response = client.patch(f"{ORDERS_URL}/1", json={"status": "ACCEPTED"})
 
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_member_order_completion_credits_verified_customer(
+    client, reservation_db, auth_headers, waiter_headers
+):
+    from src.data.model_discovery import import_all_models
+    from src.data.schema.loyalty import LoyaltyOrderEvent
+
+    import_all_models()
+    with reservation_db() as session:
+        db.Base.metadata.create_all(session.get_bind())
+        session.add(Dish(name="Soup", category="starter", price=12.50))
+        session.commit()
+    response = client.post(
+        "/api/v1/orders/",
+        json={"customer_name": "someone else", "items": [{"dish_id": 1, "quantity": 2}]},
+        headers=auth_headers(Role.CUSTOMER, "42"),
+    )
+    assert response.status_code == 200, response.text
+    order_id = response.json()["data"]["id"]
+    for state in ("ACCEPTED", "PREPARING", "SERVED", "COMPLETED"):
+        response = client.patch(
+            f"{ORDERS_URL}/{order_id}", json={"status": state}, headers=waiter_headers
+        )
+        assert response.status_code == 200, response.text
+    with reservation_db() as session:
+        event = session.query(LoyaltyOrderEvent).one()
+        assert (event.user_id, event.order_id, event.paid_amount) == ("42", str(order_id), 25)
+        assert event.points_awarded > 0

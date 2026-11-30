@@ -40,6 +40,7 @@
       </div>
       <div v-if="cart.length > 0" class="total">
         <p>Total: ${{ totalPrice }}</p >
+        <label>Name on order <input v-model.trim="customerName" maxlength="100" /></label>
         <button @click="submitOrder">Submit Order</button>
       </div>
     </div>
@@ -77,6 +78,7 @@ const mockFoodList: Food[] = [
 ]
 
 const foodList = ref<Food[]>([])
+const customerName = ref("")
 const cart = ref<CartItem[]>([])
 const selectedCategory = ref<string>('All')
 
@@ -139,12 +141,16 @@ const submitOrder = async () => {
   }
   try {
     const submitData = {
+      customer_name: customerName.value || "Guest",
       items: cart.value.map(item => ({
-        dishId: item.id,
-        count: item.count
+        dish_id: item.id,
+        quantity: item.count
       }))
     }
-    const res = await axios.post("/api/v1/orders", submitData)
+    const token = localStorage.getItem("token")
+    const res = await axios.post("/api/v1/orders/", submitData, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
     if (res.data.code === 0) {
       ElMessage.success(`Order submitted successfully! Total: $${totalPrice.value}`)
       cart.value = []

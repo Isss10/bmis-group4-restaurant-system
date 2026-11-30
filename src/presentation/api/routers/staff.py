@@ -89,7 +89,13 @@ def update_order_status(
     _identity: StaffIdentity,
 ) -> Any:
     """Advance an order's status (FR-ORD-04)."""
-    updated = service.update_order_status(order_id, payload.status)
+    updated = service.update_order_status(
+        order_id,
+        payload.status,
+        actor_id=_identity.sub,
+        actor_role=_identity.role.value,
+        request_id=getattr(request.state, REQUEST_ID_ATTR, None),
+    )
     if updated is None:
         raise not_found(f"Order {order_id} not found")
     return success(
