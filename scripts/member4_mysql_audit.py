@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -19,9 +20,8 @@ from src.presentation.api.main import create_app
 
 
 def main():
-    safe_database = os.environ.get("APP_DB_NAME") == "member4_audit" or (
-        os.environ.get("GITHUB_ACTIONS") == "true"
-        and os.environ.get("APP_DB_NAME") == "restaurant_test"
+    safe_database = re.fullmatch(
+        r"member4_audit(?:_[0-9a-f]{16})?", os.environ.get("APP_DB_NAME", "")
     )
     if (
         not safe_database

@@ -22,7 +22,7 @@ import src.data.database as db
 from src.common.config import get_settings
 from src.common.security import hash_password
 from src.data.model_discovery import import_all_models
-from src.data.models import Dish
+from src.data.models import Dish, Order
 from src.data.schema.loyalty import MembershipTier
 from src.data.schema.membership import AuthPolicyLock, User
 from src.presentation.api.main import create_app
@@ -77,8 +77,17 @@ def audit(client, factory, password):
         row["id"] == booked.json()["data"]["id"]
         for row in client.get("/api/v1/staff/reservations", headers=waiter).json()["data"]
     )
-    summary = "/api/v1/analytics/analytics/summary"
-    before = client.get(summary, headers=waiter).json()
+    summary = "/api/v1/analytics/summary"
+    if summary not in paths:
+        summary = "/api/v1/analytics/analytics/summary"
+
+    def sales_summary():
+        response = client.get(summary, headers=waiter)
+        response.raise_for_status()
+        body = response.json()
+        return body.get("data", body)
+
+    before = sales_summary()
     order = client.post(
         "/api/v1/orders/",
         headers=customer,
@@ -105,8 +114,11 @@ def audit(client, factory, password):
         and replay.json()["data"]["duplicate"]
         and client.get(balance_path, headers=customer).json()["data"]["points_balance"] == balance
     )
-    after = client.get(summary, headers=waiter).json()
-    results["analytics reflects completed sale"] = before != after
+    after = sales_summary()
+    results["analytics reflects completed sale"] = (
+        after["total_orders"] == before["total_orders"] + 1
+        and float(after["total_revenue"]) - float(before["total_revenue"]) == 50
+    )
     review = client.post(
         "/api/v1/reviews/",
         headers=customer,
@@ -133,6 +145,15 @@ def audit(client, factory, password):
             with factory.begin() as session:
                 session.add_all(
                     Dish(name=f"Dish {i}", category="test", price=25) for i in range(2, size + 1)
+                )
+                session.add_all(
+                    Order(
+                        customer_name="Benchmark",
+                        total_price=25,
+                        status="pending",
+                        created_at=datetime.now(UTC).replace(tzinfo=None),
+                    )
+                    for _ in range(2, size + 1)
                 )
         for name, (path, headers) in reads.items():
             client.get(path, headers=headers).raise_for_status()
