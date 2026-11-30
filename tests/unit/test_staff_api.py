@@ -510,3 +510,57 @@ def test_member_order_completion_credits_verified_customer(
         event = session.query(LoyaltyOrderEvent).one()
         assert (event.user_id, event.order_id, event.paid_amount) == ("42", str(order_id), 25)
         assert event.points_awarded > 0
+
+
+class TestReservationStatusCasingContract:
+    """M1 ruling 2026-11-30 (integration report §6.3): one casing on the wire.
+
+    The customer-facing reservation router and this staff router must emit the
+    exact ``ReservationStatus`` value — uppercase, identical to the database
+    ENUM and manual §4.5. The report flagged lowercase ``"held"``/``"cancelled"``
+    on one side and uppercase on the other; this test fails if either router
+    ever drifts back to a different spelling.
+    """
+
+    def test_both_routers_emit_the_same_uppercase_status(
+        self, client, auth_headers, waiter_headers
+    ) -> None:
+        headers = auth_headers(Role.CUSTOMER, user_id="77")
+        booked = client.post(
+            "/api/v1/reservations",
+            json={
+                "table_id": 5,
+                "slot_date": _SLOT_DATE.isoformat(),
+                "slot_start": _EARLY.isoformat(),
+                "party_size": 2,
+            },
+            headers=headers,
+        )
+        assert booked.status_code == status.HTTP_200_OK, booked.text
+        reservation_id = booked.json()["data"]["id"]
+        assert booked.json()["data"]["status"] == ReservationStatus.HELD.value == "HELD"
+
+        listed = client.get(RESERVATIONS_URL, headers=waiter_headers)
+        assert listed.status_code == status.HTTP_200_OK
+        row = next(r for r in listed.json()["data"] if r["id"] == reservation_id)
+        assert row["status"] == "HELD"
+
+        confirmed = client.patch(
+            f"{RESERVATIONS_URL}/{reservation_id}",
+            json={"status": "CONFIRMED"},
+            headers=waiter_headers,
+        )
+        assert confirmed.status_code == status.HTTP_200_OK
+        assert confirmed.json()["data"]["status"] == "CONFIRMED"
+
+        fetched = client.get(f"/api/v1/reservations/{reservation_id}", headers=headers)
+        assert fetched.status_code == status.HTTP_200_OK
+        assert fetched.json()["data"]["status"] == "CONFIRMED"
+
+        cancelled = client.post(f"/api/v1/reservations/{reservation_id}/cancel", headers=headers)
+        assert cancelled.status_code == status.HTTP_200_OK
+        assert cancelled.json()["data"]["status"] == "CANCELLED"
+
+        listed = client.get(RESERVATIONS_URL, headers=waiter_headers)
+        row = next(r for r in listed.json()["data"] if r["id"] == reservation_id)
+        assert row["status"] == "CANCELLED"

@@ -24,6 +24,56 @@
         "title": "AppliedCouponOut",
         "type": "object"
       },
+      "BookingSchema": {
+        "description": "A request to hold one table for one discrete slot (FR-RES-02/03).\n\nThe slot is discrete — a date plus a grid-aligned start — because only a\ndiscrete key can back the §5.3 unique constraint that makes the concurrency\nguarantee real. A free-form start/end range cannot be made unique in MySQL,\nwhich is why the earlier ``reservation_time`` shape was replaced.",
+        "properties": {
+          "party_size": {
+            "default": 2,
+            "description": "Guests in the party.",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Party Size",
+            "type": "integer"
+          },
+          "slot_date": {
+            "description": "Booking date, e.g. 2026-12-01.",
+            "format": "date",
+            "title": "Slot Date",
+            "type": "string"
+          },
+          "slot_start": {
+            "description": "Slot start on the frozen 30-minute grid, 11:00 onwards, e.g. 19:30:00.",
+            "format": "time",
+            "title": "Slot Start",
+            "type": "string"
+          },
+          "table_id": {
+            "description": "Numeric table identifier.",
+            "exclusiveMinimum": 0.0,
+            "title": "Table Id",
+            "type": "integer"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Deprecated legacy field. Ownership is derived from the token; a value here that disagrees with the token is rejected with 30003.",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "table_id",
+          "slot_date",
+          "slot_start"
+        ],
+        "title": "BookingSchema",
+        "type": "object"
+      },
       "CouponCreateIn": {
         "properties": {
           "code": {
@@ -1323,41 +1373,16 @@
         "title": "RegisterIn",
         "type": "object"
       },
-      "ReservationCreateSchema": {
-        "properties": {
-          "reservation_time": {
-            "format": "date-time",
-            "title": "Reservation Time",
-            "type": "string"
-          },
-          "table_id": {
-            "title": "Table Id",
-            "type": "integer"
-          },
-          "user_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "User Id"
-          }
-        },
-        "required": [
-          "table_id",
-          "reservation_time"
-        ],
-        "title": "ReservationCreateSchema",
-        "type": "object"
-      },
       "ReservationStatus": {
+        "description": "The seven-state reservation vocabulary (FR-RES-05, ARCHITECTURE.md §9).\n\n``StrEnum`` so the value written to the database, the value in the JWT-facing\nAPI and the value compared in Python are all the same uppercase string.\n\nWhy ``NO_SHOW`` is not a flavour of ``CANCELLED`` (FR-RES-07): the analytics\ndashboard computes no-show rate as ``NO_SHOW / (NO_SHOW + COMPLETED)``\n(FR-ANA-04). Collapsing the two makes that metric uncomputable, because a\nguest who never arrived and a guest who cancelled in advance are then\nindistinguishable.\n\nWhy ``COMPLETED`` is its own state: only a completed reservation unlocks dish\nreviews (FR-REV-01, \"only customers who actually ordered\"), so review\neligibility is a query over this column rather than a guess from timestamps.",
         "enum": [
-          "PENDING",
+          "HELD",
           "CONFIRMED",
-          "CANCELLED"
+          "SEATED",
+          "COMPLETED",
+          "CANCELLED",
+          "NO_SHOW",
+          "EXPIRED"
         ],
         "title": "ReservationStatus",
         "type": "string"
@@ -1466,6 +1491,20 @@
           "version"
         ],
         "title": "StatusIn",
+        "type": "object"
+      },
+      "StatusUpdateSchema": {
+        "description": "Body for the back-office status patch (FR-RES-06).",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ReservationStatus",
+            "description": "Target state from the seven-state vocabulary (uppercase)."
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "StatusUpdateSchema",
         "type": "object"
       },
       "TierConfigIn": {
@@ -2843,13 +2882,42 @@
       }
     },
     "/api/v1/reservations": {
+      "get": {
+        "description": "Staff see every reservation; a customer sees only their own (FR-RES-06).\n\nThe role is read from the token, never from a query parameter — a customer\nmust not be able to ask for the full list by adding one.",
+        "operationId": "list_reservations_api_v1_reservations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Reservations Api V1 Reservations Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List reservations",
+        "tags": [
+          "reservation",
+          "reservation"
+        ]
+      },
       "post": {
+        "description": "Create a ``HELD`` reservation for one slot (FR-RES-02).\n\nThe row starts ``HELD`` with ``expires_at = now + seat_hold_ttl_seconds`` and\nbecomes ``CONFIRMED`` only on an explicit ``POST /{id}/confirm`` — a hold is\nnever implicitly confirmed, and an unconfirmed one expires.\n\nConcurrent bookings for the same table and slot produce exactly one row: the\nloser gets ``code 20001`` from the §5.3 unique constraint (FR-RES-03).",
         "operationId": "create_reservation_api_v1_reservations_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReservationCreateSchema"
+                "$ref": "#/components/schemas/BookingSchema"
               }
             }
           },
@@ -2884,7 +2952,192 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Create Reservation",
+        "summary": "Create a reservation (holds the slot)",
+        "tags": [
+          "reservation",
+          "reservation"
+        ]
+      }
+    },
+    "/api/v1/reservations/availability": {
+      "get": {
+        "description": "Which tables still have a free slot on ``slot_date`` (FR-RES-01).\n\nAn expired hold does not occupy a slot, so availability stays correct even if\nthe expiry sweep has never run (FR-RES-04).\n\n``table_label``, ``seats`` and ``zone`` are **not** returned: the schema has\nno dining-table catalog to read them from. Clients must not expect those\nfields until that table exists (see ``DEFAULT_TABLE_IDS`` in the service).",
+        "operationId": "get_availability_api_v1_reservations_availability_get",
+        "parameters": [
+          {
+            "description": "Date to check, e.g. 2026-12-01.",
+            "in": "query",
+            "name": "slot_date",
+            "required": true,
+            "schema": {
+              "description": "Date to check, e.g. 2026-12-01.",
+              "format": "date",
+              "title": "Slot Date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Availability Api V1 Reservations Availability Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Free slots per table for one date",
+        "tags": [
+          "reservation",
+          "reservation"
+        ]
+      }
+    },
+    "/api/v1/reservations/book": {
+      "post": {
+        "description": "Alias of ``POST /api/v1/reservations`` with an explicit verb.\n\nExists because ``tests/concurrency/test_concurrent_booking.py`` — the\nObjective (d) acceptance test owned by M4/M7 — posts to this path. Two\nspellings of one operation is API surface nobody wants; unifying them needs\nthe concurrency suite's owners to move to one path, so the alias is kept and\nflagged rather than quietly dropped. Both share ``_book``, so they cannot\ndrift in behaviour.",
+        "operationId": "book_reservation_api_v1_reservations_book_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingSchema"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Book Reservation Api V1 Reservations Book Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create a reservation (alias)",
+        "tags": [
+          "reservation",
+          "reservation"
+        ]
+      }
+    },
+    "/api/v1/reservations/expire-holds": {
+      "post": {
+        "description": "Expire every hold whose TTL has passed (FR-RES-04).\n\nStaff-only: it is an operational action that frees slots, and a customer\ncould otherwise clear a rival's hold. The same domain method backs any\nscheduled job, so there is exactly one expiry implementation to keep correct.",
+        "operationId": "expire_holds_api_v1_reservations_expire_holds_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Expire Holds Api V1 Reservations Expire Holds Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Sweep lapsed holds to EXPIRED",
+        "tags": [
+          "reservation",
+          "reservation"
+        ]
+      }
+    },
+    "/api/v1/reservations/{reservation_id}": {
+      "get": {
+        "description": "One reservation; a customer may only fetch their own.",
+        "operationId": "get_reservation_api_v1_reservations__reservation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reservation_id",
+            "required": true,
+            "schema": {
+              "title": "Reservation Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Reservation Api V1 Reservations  Reservation Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get one reservation",
         "tags": [
           "reservation",
           "reservation"
@@ -2893,6 +3146,7 @@
     },
     "/api/v1/reservations/{reservation_id}/cancel": {
       "post": {
+        "description": "Cancel one's own ``HELD`` or ``CONFIRMED`` booking (RESV-05).\n\nA ``SEATED`` booking is not cancellable: the guest is already at the table,\nand the state machine rejects it with 20003 rather than this route special\ncasing it.",
         "operationId": "cancel_reservation_api_v1_reservations__reservation_id__cancel_post",
         "parameters": [
           {
@@ -2934,7 +3188,119 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Cancel Reservation",
+        "summary": "Cancel a reservation",
+        "tags": [
+          "reservation",
+          "reservation"
+        ]
+      }
+    },
+    "/api/v1/reservations/{reservation_id}/confirm": {
+      "post": {
+        "description": "``HELD -> CONFIRMED`` on explicit customer action (FR-RES-02).\n\nReturns ``code 20002`` if the hold already lapsed: the slot has been released\nand may already belong to someone else, so confirming it would be an\noverbooking.",
+        "operationId": "confirm_reservation_api_v1_reservations__reservation_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reservation_id",
+            "required": true,
+            "schema": {
+              "title": "Reservation Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Confirm Reservation Api V1 Reservations  Reservation Id  Confirm Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Confirm a held reservation",
+        "tags": [
+          "reservation",
+          "reservation"
+        ]
+      }
+    },
+    "/api/v1/reservations/{reservation_id}/status": {
+      "patch": {
+        "description": "Move a reservation to any legal state (FR-RES-05/06).\n\nStaff-only. An illegal transition — ``COMPLETED -> SEATED``, or anything out\nof a terminal state — returns ``code 20003`` whatever the request says; the\nstate machine, not this route, decides.\n\n``EXPIRED`` is not reachable here: it is produced only by the expiry sweep, so\nfreeing a slot by voiding a hold always shows up in the audit trail as an\nexpiry rather than as a routine status change.\n\nThis overlaps ``PATCH /api/v1/staff/reservations/{id}`` (M3's route), which\ncalls the same service method. Both are kept because the staff frontend is\nalready wired to its own path; see the module docstring on contract drift.",
+        "operationId": "set_status_api_v1_reservations__reservation_id__status_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reservation_id",
+            "required": true,
+            "schema": {
+              "title": "Reservation Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusUpdateSchema"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Set Status Api V1 Reservations  Reservation Id  Status Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set a reservation's status",
         "tags": [
           "reservation",
           "reservation"

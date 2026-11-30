@@ -257,7 +257,7 @@ def test_cancel_checks_owner_before_persisting_any_change(
     )
     assert response.status_code == 200, response.text
     assert response.json()["code"] == 0
-    assert response.json()["data"]["status"] == "cancelled"
+    assert response.json()["data"]["status"] == "CANCELLED"
     with authorization.factory() as session:
         other_row = session.get(Reservation, other["id"])
         own_row = session.get(Reservation, own["id"])

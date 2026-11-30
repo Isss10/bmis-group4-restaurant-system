@@ -23,16 +23,18 @@ be *rejected* when it disagrees with the token — that is what
 the difference between "a customer books a table" and "a customer books or
 cancels on behalf of anyone".
 
-Status casing — a known inconsistency, deliberately preserved
--------------------------------------------------------------
-This router emits status values **lowercase** (``"held"``, ``"cancelled"``); the
-staff router emits them **uppercase** (``"HELD"``). That is not a decision made
-here — it is the contract each router's existing consumers already assert
-(``test_membership_authorization`` expects ``"cancelled"``, ``test_staff_api``
-expects ``"PENDING"``). Changing either would break another member's test suite,
-so unifying it belongs in a contract PR with all three frontend owners present
-(ARCHITECTURE.md §6, REST API contract — owner YAN ZHANG). Flagged, not silently
-fixed.
+Status casing — unified UPPERCASE by M1 contract ruling (2026-11-30)
+-------------------------------------------------------------------
+Every reservation status on the wire is the exact ``ReservationStatus`` value
+(``"HELD"``, ``"CONFIRMED"``, ``"CANCELLED"``, ...): the same spelling in this
+router, in ``routers/staff.py``, in the database ENUM and in manual §4.5. The
+earlier lowercase emission (``"held"`` / ``"cancelled"``) disagreed with the
+staff router and was flagged in M2's 11-30 integration report §6.3; the REST
+contract owner (M1, ARCHITECTURE.md §6) ruled uppercase because the enum, the
+migration and the staff surface already used it. Both suites now assert the
+same casing (``test_membership_authorization``, ``test_staff_api``), and
+``test_staff_api.TestReservationStatusCasingContract`` guards the two routers
+against drifting apart again.
 """
 
 from __future__ import annotations
@@ -143,9 +145,10 @@ def _audit(request: Request, identity: TokenPayload | None) -> AuditContext:
 def _serialise(row: dict[str, Any]) -> dict[str, Any]:
     """Shape one reservation for this router's response contract.
 
-    Status is lowercased (see the module docstring: this router's consumers
-    already assert lowercase, and the staff router's assert uppercase). Dates and
-    times are rendered as ISO strings rather than left to the encoder so the
+    Status is emitted as the exact uppercase ``ReservationStatus`` value, the
+    same spelling ``routers/staff.py`` returns (M1 contract ruling 2026-11-30,
+    manual §4.5; see the module docstring). Dates and times are rendered as ISO
+    strings rather than left to the encoder so the
     customer-facing and staff-facing payloads use the same spellings for the same
     values — ``2026-12-01`` and ``19:30:00`` — instead of one router emitting
     ``19:30`` and the other ``19:30:00``.
@@ -153,7 +156,7 @@ def _serialise(row: dict[str, Any]) -> dict[str, Any]:
     out = dict(row)
     status = out.get("status")
     if status is not None:
-        out["status"] = status.value.lower() if hasattr(status, "value") else str(status).lower()
+        out["status"] = status.value if hasattr(status, "value") else str(status)
     # `isinstance(..., date)` also matches `datetime` (a subclass), so datetimes
     # render with their time part and plain dates do not — which is what both
     # spellings need. mypy cannot narrow through `hasattr`, hence the explicit
