@@ -2,10 +2,10 @@
 
 **作者**：KEYING CHEN (Member2)
 **分支**：`feature/reservation-state-machine`（PR #34）
-**日期**：2026-11-22（首版 11-21）
-**状态**：完整版已提交到本地分支（`424da44` 代码 + `4460cb3` 本文档），**待推送**；组长已选**方案 A**，下一步是 M3 / M10 按第四节改测试（见 8.1 的执行顺序）
+**日期**：2026-11-30（首版 11-21）
+**状态**：完整版已推送（`424da44` 代码 + `f986cfb` 文档 + `f1c4f4f` 离线DDL修复 + `8591f9a` 迁移重挂 + 本轮迁移缺陷修复）。组长已选**方案 A**；M3/M10 的测试适配已在本地验证通过（`e6a0e9f` / `4994c7f`），**但按"只推自己代码"的约定未由我推送**，需他们自己推上来 PR #34 才会全绿。
 
-**给 M3 / M10**：PR #34 此前是**三态旧版**，因为完整版一直停在我本地没提交——这是 PR #34 与本文档对不上的原因，抱歉让你们等了。以本次推送后的代码为准。
+**给 M3 / M10**：PR #34 此前是**三态旧版**，因为完整版一直停在我本地没提交——这是 PR #34 与本文档对不上的原因，抱歉让你们等了。以当前 PR #34 的代码为准。你们的适配提交我已 cherry-pick 到本地 `tmp-integration-check` 验证过（456→469 passed），确认改法有效，但**没有代你们推**，请自行推送到 PR #34。
 
 ---
 
@@ -23,12 +23,18 @@
 | 迁移守卫（`test_migration_completeness.py`） | **8 passed** |
 | `ruff check` / `ruff format --check` / `black --check` | **全部通过** |
 | `mypy`（CI 同参数） | 我的文件 **0 error** |
-| 全量 `pytest tests/unit` | **469 passed, 1 failed, 2 skipped** |
 | 端到端真实 HTTP 调用（9 组场景） | **全部符合预期**，见第九节 |
 
-M3/M10 的测试适配（`e6a0e9f` / `4994c7f`）合入后，全量失败已从最初的 13 个降到 **1 个**，且那 1 个是 M10 自己的断言问题、与预订模块无关（见 4.3 改法 2）。第十节记录了本轮我自查出并修掉的三个迁移缺陷。
+**全量 `pytest tests/unit` 有两种数字，别搞混**：
 
-最初那 13 个失败的归属见第三节（**11 个是我的契约变更造成的，2 个是既有失败**）。M3/M10 适配后只剩 1 个，见 4.3 改法 2。
+| 分支构成 | 结果 |
+|---|---|
+| **PR #34 实际内容**（只有 M2 的提交） | **456 passed, 13 failed, 2 skipped** ← CI 上会看到的就是这个 |
+| PR #34 + M3/M10 的测试适配（本地 `tmp-integration-check` 验证过） | **469 passed, 1 failed, 2 skipped** |
+
+差的这 12 个就是第三节那 13 个里 M3/M10 能修掉的部分；剩下的 1 个是 M10 自己的断言问题（见 4.3 改法 2）。**换句话说：PR #34 的 CI 现在是红的，且要等 M3/M10 把适配推上来才会绿**——这是方案 A 的预期状态，不是我这边还有 bug。
+
+最初那 13 个失败的归属见第三节（**11 个是我的契约变更造成的，2 个是既有失败**）。第十节记录了本轮我自查出并修掉的三个迁移缺陷。
 
 ---
 
@@ -40,7 +46,7 @@ M3/M10 的测试适配（`e6a0e9f` / `4994c7f`）合入后，全量失败已从�
 | `src/application/reservation/repository.py` | **`book_slot()` 单事务临界区**（锁行 → 释放过期占座 → 冲突检测 → 插入 → 审计）、`is_occupying()` 占用谓词、行锁（§5.1）、审计与业务变更同事务提交、可用桌位查询 |
 | `src/application/reservation/service.py` | `create_reservation()`（规范名，`book` 保留为别名）、状态机 `ALLOWED_TRANSITIONS` 真正生效、冲突 → 20001、乐观锁 → 20004、非法流转 → 20003、占座 TTL 改用 `settings.seat_hold_ttl_seconds`、`availability()` |
 | `src/presentation/api/routers/reservation.py` | 9 个端点（见下） |
-| `tests/unit/test_reservation_repository.py` | 102 项测试，覆盖 FR-RES-01~08 + 临界区原子性 + MySQL DDL 离线验证 |
+| `tests/unit/test_reservation_repository.py` | 108 项测试，覆盖 FR-RES-01~08 + 临界区原子性 + MySQL DDL 离线验证 + SQLite 带数据回填 |
 | `src/data/migration/versions/20261121_1200_b7e4c1a9d2f3_reservation_slot_and_state_machine.py` | 新增迁移；**同时合并了两个迁移头** |
 
 ### 组长四项要求的落地情况
@@ -547,10 +553,11 @@ MySQL 分支也一并修了离线模式崩溃（`_is_mysql()` 改用 `op.get_con
 
 | 项 | 结果 |
 |---|---|
-| 全量 `pytest tests/unit` | **469 passed, 1 failed, 2 skipped** |
-| 唯一失败 | `test_membership_schema.py::test_main_database_upgrade_and_module_rollback_preserve_business_data` —— M10 的断言问题，与预订模块无关，见 4.3 改法 2 |
 | 预订模块自身 | **108 passed** |
+| 全量 `pytest tests/unit`（PR #34 实际内容，仅 M2 提交） | **456 passed, 13 failed, 2 skipped** ← CI 看到的 |
+| 全量 `pytest tests/unit`（+ M3/M10 适配，本地验证） | **469 passed, 1 failed, 2 skipped** |
+| 含适配后唯一失败 | `test_membership_schema.py::test_main_database_upgrade_and_module_rollback_preserve_business_data` —— M10 的断言问题，与预订模块无关，见 4.3 改法 2 |
 | `ruff check` / `ruff format --check` / `black --check` / `mypy`（CI 参数） | 全部通过 |
 
-那 1 个失败**必须由 M10 改**（我不能动他们的文件），改法与实测结论都在 4.3 改法 2 里。改完全量即绿，PR #34 就能合。
+M3/M10 把适配推上来、且 M10 按 4.3 改法 2 修掉那 1 个断言之后，全量即绿，PR #34 就能合。他们的适配我已在本地验证过改法有效（456→469），但按"只推自己代码"的约定没有代推。
 
