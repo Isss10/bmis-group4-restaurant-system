@@ -1,7 +1,7 @@
 """reservations: discrete slots, seven-state machine, layer-3 unique constraint
 
 Revision ID: b7e4c1a9d2f3
-Revises: f43ea054b096, 97393cdd0b6c
+Revises: f43ea054b096, m4_order_member
 Create Date: 2026-11-21
 
 Why this migration exists
@@ -27,11 +27,17 @@ revision the ``reservations`` table could support only the first two:
 Merging two heads
 -----------------
 ``down_revision`` is a **pair**. ``f43ea054b096`` (this branch, reservation
-columns) and ``0005`` (main, M4's loyalty tables, which itself sits on M5's
-``97393cdd0b6c``) head two different lines, so after merging main into this
-branch ``alembic heads`` reported two heads. ``alembic upgrade head`` refuses to
-run with multiple heads, and ``test_migration_completeness.py::test_single_head``
-asserts there is exactly one. This revision is the merge point.
+columns) and ``m4_order_member`` (main's current tip — M4's order→loyalty link,
+which sits on ``0005`` loyalty tables → ``97393cdd0b6c`` ordering tables) head two
+different lines, so after merging main into this branch ``alembic heads`` reported
+two heads. ``alembic upgrade head`` refuses to run with multiple heads, and
+``test_migration_completeness.py::test_single_head`` asserts there is exactly one.
+This revision is the merge point.
+
+The second parent has moved twice (``97393cdd0b6c`` → ``0005`` → ``m4_order_member``)
+because main kept advancing underneath this unmerged branch; see the comment on
+``down_revision`` below for the full trail and for why the merge author must
+re-check ``alembic heads`` if main advances again.
 
 Why reparenting *this* revision is safe, when reparenting an applied one is not
 -------------------------------------------------------------------------------
@@ -103,22 +109,40 @@ from alembic import op
 from src.application.reservation.models import ACTIVE_SLOT_KEY_SQL
 
 revision: str = "b7e4c1a9d2f3"
-# A merge point for BOTH open branches: `f43ea054b096` (this branch, the
-# reservation columns) and `0005` (main, M4's loyalty tables — which itself sits
-# on `97393cdd0b6c`, M5's ordering tables).
+# A merge point for BOTH open lines: `f43ea054b096` (this branch, the reservation
+# columns) and the current tip of main's chain.
 #
-# This used to read `("f43ea054b096", "97393cdd0b6c")`. When M4 landed `0005` on
-# top of `97393cdd0b6c` (PR #42), that pair produced **two heads** — `0005` and
-# this revision — and `alembic upgrade head` refuses to run with multiple heads,
-# as does `test_migration_completeness.py::test_single_head`. Pointing the second
-# parent at the *current* tip of that line is what restores a single head.
+# The second parent has moved **twice**, each time because main landed another
+# migration underneath this still-unmerged branch and the pair went stale,
+# producing two heads — which `alembic upgrade head` refuses to run with, as does
+# `test_migration_completeness.py::test_single_head`:
 #
-# `f43ea054b096` is kept as a parent rather than being dropped, even though it
-# adds an `end_time` column this migration immediately removes: it has already
-# been pushed to a shared branch, and Plan A has M3/M10 branching from this
-# branch, so rewriting history would invalidate their base. The redundant
-# add-then-drop is visible in the chain and harmless; see the module docstring.
-down_revision: tuple[str, str] | None = ("f43ea054b096", "0005")
+#   ("f43ea054b096", "97393cdd0b6c")   original
+#   ("f43ea054b096", "0005")           after PR #42 (M4 loyalty tables, 11-30)
+#   ("f43ea054b096", "m4_order_member") after PR #45/#48 (M4 order-member, 12-01)
+#
+# Pointing the second parent at the *current* tip is what restores a single head
+# each time. Whoever merges this PR must re-check `alembic heads` right after: if
+# main has advanced again, this parent has to move once more. That is an inherent
+# cost of carrying a schema change on a long-lived branch, not a chain defect.
+#
+# Reparenting is safe here although the rule is never to edit an applied
+# migration: this revision has been pushed to a shared feature branch but **never
+# merged**, so no database outside a scratch copy has run it, and the `revision`
+# id is unchanged — a scratch DB stamped at `b7e4c1a9d2f3` describes exactly the
+# same reservations schema before and after. Nothing re-runs, nothing invalidates.
+#
+# The rejected alternative was an empty `alembic merge` revision on top of both
+# heads. It would touch no existing file, but leaves a permanently empty revision
+# in the chain *and* strands the prose above describing a parent that is no longer
+# this revision's parent, so a reader would trace two revisions to learn what the
+# chain actually does.
+#
+# `f43ea054b096` stays a parent rather than being dropped, even though it adds an
+# `end_time` column this migration immediately removes: it is already pushed and
+# Plan A has M3/M10 branching from this branch, so rewriting history would
+# invalidate their base. The redundant add-then-drop is visible and harmless.
+down_revision: tuple[str, str] | None = ("f43ea054b096", "m4_order_member")
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
