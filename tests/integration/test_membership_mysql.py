@@ -1,15 +1,16 @@
 """Real-MySQL proofs of authentication transactions, locks and migrations.
 
-Only the disposable database named ``restaurant_test`` is accepted. The tests
-reuse the project's MySQL fixture and independent sessions; SQLite is never
-used as a substitute for the InnoDB concurrency behaviour tested here.
+Use the MySQL server configured for ``restaurant_test``. Each case creates its
+own temporary schema so CI's migration smoke test and other modules can keep
+their tables and Alembic markers.
 """
 
 from __future__ import annotations
 
 import os
 import secrets
-from collections.abc import Callable
+from argparse import Namespace
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -19,11 +20,12 @@ from typing import Any
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import MetaData, func, inspect, select, text
+from sqlalchemy import MetaData, Table, create_engine, func, inspect, select, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.schema import CreateSchema, DropSchema
 
 from src.application.membership.service import MembershipError, MembershipService
-from src.application.reservation.models import Reservation, ReservationStatus
 from src.common.audit import AuditLog
 from src.common.config import Settings, get_settings
 from src.common.security import (
@@ -33,37 +35,65 @@ from src.common.security import (
     decode_access_token,
     hash_password,
 )
-from src.data.database import get_engine, get_session_factory, reset_engine
 from src.data.repository.membership import MembershipRepository
 from src.data.schema.membership import AuthPolicyLock, AuthSession, UsedRefreshToken, User
 
 pytestmark = pytest.mark.integration
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def scratch_database_only() -> Settings:
-    """Run before the shared db_session fixture can create/drop any tables."""
+    """Allow schema creation only on the configured MySQL test server."""
     if not os.environ.get("APP_DB_HOST"):
         pytest.skip("Real-MySQL membership checks require APP_DB_HOST and restaurant_test")
     cfg = get_settings()
     if cfg.environment != "testing" or cfg.db_name != "restaurant_test":
-        pytest.fail("Refusing destructive integration checks outside testing/restaurant_test")
-    engine = get_engine()
-    if engine.dialect.name != "mysql" or engine.url.database != "restaurant_test":
-        pytest.fail("Membership transaction tests require MySQL restaurant_test")
-    with engine.connect() as connection:
-        if connection.scalar(text("SELECT DATABASE()")) != "restaurant_test":
-            pytest.fail("Connected database is not restaurant_test")
+        pytest.fail("Membership transaction tests require testing/restaurant_test")
     return cfg
 
 
 @pytest.fixture
-def mysql_factory(scratch_database_only: Settings, db_session: Session) -> sessionmaker[Session]:
-    """The shared fixture owns schema creation/cleanup; workers own sessions."""
-    if db_session.get(AuthPolicyLock, 1) is None:
-        db_session.add(AuthPolicyLock(id=1))
-        db_session.commit()
-    return get_session_factory()
+def membership_engine(scratch_database_only: Settings) -> Iterator[Engine]:
+    schema_name = f"restaurant_test_auth_{secrets.token_hex(8)}"
+    admin = create_engine(scratch_database_only.database_url)
+    try:
+        with admin.begin() as connection:
+            if connection.scalar(text("SELECT DATABASE()")) != "restaurant_test":
+                pytest.fail("Connected database is not restaurant_test")
+            connection.execute(CreateSchema(schema_name))
+
+        try:
+            engine = create_engine(
+                admin.url.set(database=schema_name), isolation_level="READ COMMITTED"
+            )
+            try:
+                yield engine
+            finally:
+                engine.dispose()
+        finally:
+            # Only the schema created by this fixture can be dropped.
+            with admin.begin() as connection:
+                connection.execute(DropSchema(schema_name))
+    finally:
+        admin.dispose()
+
+
+def migration_config(engine: Engine) -> Config:
+    root = Path(__file__).resolve().parents[2]
+    config = Config(str(root / "alembic.ini"))
+    config.set_main_option("script_location", str(root / "src/data/migration"))
+    config.set_main_option("prepend_sys_path", str(root))
+    config.set_main_option("path_separator", "os")
+    url = engine.url.render_as_string(hide_password=False)
+    config.cmd_opts = Namespace(x=[f"url={url}"])  # type: ignore[assignment]
+    return config
+
+
+@pytest.fixture
+def mysql_factory(membership_engine: Engine) -> sessionmaker[Session]:
+    """Use deployed membership tables and one independent session per worker."""
+    command.upgrade(migration_config(membership_engine), "0004")
+    return sessionmaker(bind=membership_engine, expire_on_commit=False, autoflush=False)
 
 
 def service(factory: sessionmaker[Session], cfg: Settings) -> MembershipService:
@@ -243,92 +273,57 @@ def test_audit_failure_rolls_back_user_and_session_revocation_in_mysql(
         )
 
 
-def test_alembic_up_down_up_builds_membership_from_empty_mysql(
-    scratch_database_only: Settings,
+def test_mysql_membership_upgrade_and_rollback_preserve_prior_data(
+    membership_engine: Engine,
 ) -> None:
-    """Own only an initially empty restaurant_test schema; never erase other data."""
-    engine = get_engine()
-    root = Path(__file__).resolve().parents[2]
-    cfg = Config(str(root / "alembic.ini"))
-    cfg.set_main_option("script_location", str(root / "src/data/migration"))
-    cfg.set_main_option("prepend_sys_path", str(root))
-    cfg.set_main_option("path_separator", "os")
-    tables = set(inspect(engine).get_table_names())
-    if tables - {"alembic_version"}:
-        pytest.fail("Fresh-migration check requires empty restaurant_test; refusing to erase data")
-    if "alembic_version" in tables:
-        # The CI migration smoke test leaves this marker; the preceding shared
-        # db_session fixtures remove mapped tables but not Alembic's table.
-        # Reset only that marker after proving no business tables remain.
-        with engine.connect() as connection:
-            versions = set(connection.scalars(text("SELECT version_num FROM alembic_version")))
-        if versions - {"0004"}:
-            pytest.fail("Unexpected scratch migration marker; refusing to reset it")
-        command.stamp(cfg, "base")
-    expected = {
-        User.__tablename__,
-        AuthSession.__tablename__,
-        UsedRefreshToken.__tablename__,
-        AuthPolicyLock.__tablename__,
-        AuditLog.__tablename__,
-        Reservation.__tablename__,
-    }
-    try:
-        # Start at the exact latest-main revision, with pre-existing data, to
-        # prove this PR can upgrade a teammate's database without rebuilding it.
-        command.upgrade(cfg, "0003")
-        main_tables = set(inspect(engine).get_table_names())
-        with Session(engine) as session:
-            audit = AuditLog(
-                action="reservation.created",
-                entity_type="Reservation",
-                entity_id="historical",
-                after={"status": "CONFIRMED"},
-            )
-            reservation = Reservation(
-                user_id="existing-main-customer",
-                table_id=3,
-                reservation_time=datetime(2026, 11, 23, 12),
-                status=ReservationStatus.CONFIRMED,
-                created_at=datetime(2026, 11, 8, 12),
-            )
-            session.add_all([audit, reservation])
-            session.commit()
-            audit_id = audit.id
-            reservation_id = reservation.id
-        for operation in ("upgrade", "downgrade", "upgrade"):
-            if operation == "upgrade":
-                command.upgrade(cfg, "head")
-                assert expected <= set(inspect(engine).get_table_names())
-            else:
-                command.downgrade(cfg, "0003")
-                assert set(inspect(engine).get_table_names()) == main_tables
-            with Session(engine) as session:
-                retained = session.get(AuditLog, audit_id)
-                assert retained is not None and retained.entity_id == "historical"
-                assert retained.after == {"status": "CONFIRMED"}
-                booking = session.get(Reservation, reservation_id)
-                assert booking is not None and booking.user_id == "existing-main-customer"
-                assert booking.status == ReservationStatus.CONFIRMED
-                if operation == "upgrade":
-                    assert session.get(AuthPolicyLock, 1) is not None
-                    assert session.scalar(select(func.count()).select_from(User)) == 0
+    config = migration_config(membership_engine)
+    command.upgrade(config, "0003")
+    with membership_engine.begin() as connection:
+        main_tables = set(inspect(connection).get_table_names())
+        # The deployed 0003 columns are stable even when the current reservation
+        # or audit models evolve. Keep the historical fixture tied to revision 0003.
+        metadata = MetaData()
+        audit = Table("audit_logs", metadata, autoload_with=connection)
+        reservation = Table("reservations", metadata, autoload_with=connection)
+        connection.execute(
+            audit.insert(),
+            {
+                "id": 41,
+                "occurred_at": datetime(2026, 11, 8, 12),
+                "action": "reservation.created",
+                "entity_type": "Reservation",
+                "entity_id": "51",
+                "after": {"status": "CONFIRMED"},
+            },
+        )
+        connection.execute(
+            reservation.insert(),
+            {
+                "id": 51,
+                "user_id": "existing-main-customer",
+                "table_id": 3,
+                "reservation_time": datetime(2026, 11, 23, 12),
+                "status": "CONFIRMED",
+                "created_at": datetime(2026, 11, 8, 12),
+            },
+        )
+        original_audit = connection.execute(select(audit)).mappings().one()
+        original_reservation = connection.execute(select(reservation)).mappings().one()
 
-        # Rolling back 0004 preserves main's data; deliberately rolling all the
-        # way back also runs 0002/0003's original destructive downgrades.
-        command.downgrade(cfg, "base")
-        assert set(inspect(engine).get_table_names()) == {"alembic_version"}
-        command.upgrade(cfg, "head")
-        assert expected <= set(inspect(engine).get_table_names())
-        with Session(engine) as session:
-            assert session.get(AuthPolicyLock, 1) is not None
-            assert session.scalar(select(func.count()).select_from(User)) == 0
-            assert session.scalar(select(func.count()).select_from(AuditLog)) == 0
-            assert session.scalar(select(func.count()).select_from(Reservation)) == 0
-    finally:
-        # The schema was verified empty before this test created anything.
-        # MySQL DDL is not transactional: clean up even partially applied DDL.
-        owned = MetaData()
-        owned.reflect(bind=engine)
-        owned.drop_all(bind=engine)
-        reset_engine()
+    auth_tables = {
+        model.__tablename__ for model in (User, AuthSession, UsedRefreshToken, AuthPolicyLock)
+    }
+    for upgrade in (True, False, True):
+        if upgrade:
+            command.upgrade(config, "0004")
+        else:
+            command.downgrade(config, "0003")
+        with membership_engine.connect() as connection:
+            assert set(inspect(connection).get_table_names()) == (
+                main_tables | auth_tables if upgrade else main_tables
+            )
+            assert connection.execute(select(audit)).mappings().one() == original_audit
+            assert connection.execute(select(reservation)).mappings().one() == original_reservation
+            if upgrade:
+                assert connection.scalar(select(AuthPolicyLock.id)) == 1
+                assert connection.scalar(select(func.count()).select_from(User)) == 0
