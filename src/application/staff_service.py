@@ -46,7 +46,17 @@ class StaffService:
         with session_scope() as session:
             return self._ordering(session).list_orders()
 
-    def update_order_status(self, order_id: int, status: OrderStatus) -> dict[str, Any] | None:
+    def update_order_status(
+        self,
+        order_id: int,
+        status: OrderStatus,
+        *,
+        actor_id: str,
+        actor_role: str,
+        request_id: str | None,
+    ) -> dict[str, Any] | None:
         """Advance an order's status; ``None`` when the row does not exist."""
         with session_scope() as session:
-            return self._ordering(session).set_order_status(order_id, status)
+            return self._ordering(session).set_order_status(
+                order_id, status, actor_id=actor_id, actor_role=actor_role, request_id=request_id
+            )

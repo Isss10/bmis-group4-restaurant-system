@@ -316,6 +316,17 @@ async def get_current_token(
 # middleware for both unauthenticated codes, so nothing is lost by not raising
 # HTTPException here.
 
+
+async def optional_customer(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)] = None,
+) -> TokenPayload | None:
+    if "authorization" not in request.headers:
+        return None
+    identity = await get_current_token(request, credentials)
+    return identity if identity.role == Role.CUSTOMER else None
+
+
 CurrentUser = Annotated[TokenPayload, Depends(get_current_token)]
 """Any authenticated user. Use this when the role does not matter."""
 

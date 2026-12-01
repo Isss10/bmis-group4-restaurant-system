@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.ordering.ordering_service import OrderingService
 from src.common.envelope import Envelope
+from src.common.security import TokenPayload, optional_customer
 from src.data.database import get_db
 from src.data.schema.order_schema import DishSchema, OrderCreateSchema, OrderSchema
 
@@ -20,11 +21,14 @@ async def get_menu(db: Annotated[AsyncSession, Depends(get_db)], category: str |
 
 @router.post("/", response_model=Envelope[OrderSchema])
 async def create_order(
-    request: Request, order_data: OrderCreateSchema, db: Annotated[AsyncSession, Depends(get_db)]
+    request: Request,
+    order_data: OrderCreateSchema,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    customer: Annotated[TokenPayload | None, Depends(optional_customer)],
 ):
     try:
         service = OrderingService(db)
-        order = await service.submit_order(order_data)
+        order = await service.submit_order(order_data, user_id=customer.sub if customer else None)
         return Envelope(
             code=0, message="ok", data=order, request_id=getattr(request.state, "request_id", None)
         )
