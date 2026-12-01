@@ -127,13 +127,14 @@ slot, while `20004` tells it to reload the record before retrying.
 
 ## 2.3 Non-functional requirements
 
-Table 2.7. System qualities and available verification artefacts, checked against
-the 23 November main baseline (`7d08e38`). Chapter 12 records test run outcomes.
+Table 2.7. System qualities and available verification artefacts. The baseline is
+23 November (`7d08e38`), with membership evidence updated on 1 December.
+Chapter 12 records test run outcomes.
 
 | ID | Acceptance requirement | Verification artefact and limits |
 |---|---|---|
 | NFR-01 | For at least 50 concurrent requests on one slot, return one `code 0`, all others `20001`, and persist one active reservation. Repeat the result ten times on MySQL. | `tests/concurrency/test_concurrent_booking.py` exists. At this baseline it requests 10 workers for 5 runs, lacks the selector used by the integration job and does not send customer authentication. The full acceptance result is pending. |
-| NFR-02 | At least 80% unit coverage of `src/` at submission. Run integration and concurrency tests against MySQL 8. | `.github/workflows/ci.yml` runs the coverage gate and provisions MySQL. `tests/integration/test_ordering_mysql.py` is a skipped placeholder at this baseline. PR #10 ran real authentication cases. This follow-up restores the membership MySQL suite, which needs a fresh CI run. |
+| NFR-02 | At least 80% unit coverage of `src/` at submission. Run integration and concurrency tests against MySQL 8. | `.github/workflows/ci.yml` runs the coverage gate and provisions MySQL. `tests/integration/test_ordering_mysql.py` is a skipped placeholder at the baseline. Merged PR #40 restored six MySQL membership cases and its integration job passed. [PR #40 CI run](https://github.com/Isss10/bmis-group4-restaurant-system/actions/runs/45206811771) |
 | NFR-03 | Run hygiene, lint, types, dependency/security checks, unit, integration, frontend and container checks on pull requests. Require the aggregate check to pass. | `.github/workflows/ci.yml`, the `CI passed` job and the `protect-main` ruleset documented in Chapter 11. The membership frontend also has its own workflow. |
 | NFR-04 | Parameterise queries, hash passwords with bcrypt cost at least 12, configure secrets outside source, restrict production CORS/docs, limit review requests, and run the container as a non-root user. | CI Bandit and pip-audit, `tests/unit/test_security.py`, `tests/unit/test_config.py`, and the checked-in deployment files cover specific controls. The review limiter is wired on main; per-account limiting and limit-hit recording still require evidence. |
 | NFR-05 | Keep audit rows across process restarts. Redact credentials and permit application code to append audit events. | `tests/unit/test_audit.py`, and account change/rollback cases in the membership API and MySQL suites. State-change coverage across modules is tracked in Chapter 11. |
@@ -217,7 +218,7 @@ point to inspectable artefacts. A partial result is marked where applicable.
 |---|---|---|---|
 | (a) Customer reservation and ordering | FR-RES-01/02/04/05, FR-ORD-01/02/03 | `test_reservation_repository.py` and `test_ordering_api.py` provide module-level cases. Seven-state booking and slot availability are in M2's PR #34. Table catalogue attributes and the customer order ownership flow need further verification. | M2, M5 |
 | (b) Staff backend | FR-RES-06, FR-ORD-04 | `test_staff_api.py` and `test_membership_authorization.py` cover role boundaries and staff route behaviour. Main contains the staff-to-order-service wiring. | M3, M5 |
-| (c) Membership, loyalty and reviews | FR-MEM-01–06, FR-REV-01–05 | `test_membership_api.py`, `test_membership_authorization.py`, `test_membership_schema.py`, `test_review_schema.py` and `test_review_submission.py`. PR #10 provides historical MySQL authentication evidence. Current MySQL authentication re-verification, complete loyalty integration and completed-order review eligibility remain separate checks. | M10, M4, M9 |
+| (c) Membership, loyalty and reviews | FR-MEM-01–06, FR-REV-01–05 | `test_membership_api.py`, `test_membership_authorization.py`, `test_membership_schema.py`, `test_review_schema.py` and `test_review_submission.py`. PR #40 restored MySQL authentication cases, and PRs #42 and #45 shipped loyalty and the staff completion-to-points flow. Completed-order review eligibility remains a separate check. | M10, M4, M9 |
 | (d) Database concurrency and testing | FR-RES-03, NFR-01/02 | `test_migration_completeness.py`, CI coverage and `tests/concurrency/test_concurrent_booking.py`. The production-dialect booking race at the required scale remains open. | M8, M4, M7 |
 | (e) Analytics and recommendations | FR-ANA-01–05, NFR-09 | The manager dashboard and analytics service exist in main. The manager access boundary, seed-backed aggregation and offline Precision@K/MAE results remain to be demonstrated. | M6 |
 | (f) Engineering quality | FR-XX-01–04, NFR-02–08 | CI workflow, audit and API contract tests, model/migration checks, OpenAPI snapshot, user manual and engineering controls in Chapter 11. | M1 and module owners |
@@ -238,16 +239,15 @@ Role or account-status changes invalidate the old sessions. This preserves the r
 matrix while closing the case where a previously issued token outlives an account's
 permissions. The authentication scope and its audit evidence are in Chapter 8.
 
-The points and coupon rules remain open in the requirements register (§6). The
-group's proposed award is one point for every full ¥10 spent, expiring after 12
-months. The uploaded loyalty prototype uses the same earn rate and a **365-day**
-lifetime, so examples that cross a leap day can differ from a 12-calendar-month
-policy. For coupons, the proposal and prototype put percentage discounts before
-fixed-amount discounts, cap the total at the subtotal and prohibit combining
-`EXCLUSIVE` coupons. They remain proposals for the group contract. M4 and M10 should
-record the confirmed points expiry convention and coupon order in the shared
-contract before the group accepts either rule. Chapter 8 distinguishes this prototype
-evidence from a route callable in the running app.
+The loyalty API now awards one point per full ¥10 of qualifying order spend, with
+awards expiring after **365 days**. The earlier proposal specified 12 calendar
+months, which can produce a different expiry date across leap days. The running
+coupon calculation applies any tier discount first, followed by percentage and
+then fixed-amount stackable coupons. The discount is capped at the subtotal, and
+an exclusive coupon is used without a second coupon. The requirements register
+records these implemented behaviours and retains the open policy decisions.
+[Requirements §6.1](../requirements/REQUIREMENTS.md) ·
+[Membership implementation](08-implementation-membership.md)
 
 Maximum table occupation, Bayesian confidence, hybrid weighting and the operational
 definition of a no-show are also open in the register. A state enum and the no-show
