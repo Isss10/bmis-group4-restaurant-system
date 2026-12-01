@@ -153,6 +153,60 @@ def _audit_rows(session: Session) -> list[AuditLog]:
     return list(session.scalars(select(AuditLog).order_by(AuditLog.id)))
 
 
+# Path from a freshly booked HELD row to each state, via the *production* entry
+# points (confirm / set_reservation_status) rather than by writing status
+# directly. Driving through the service is what makes the full-matrix test below
+# exercise the real transition guard instead of a hand-set column.
+_PATH_TO_STATE: dict[ReservationStatus, tuple[ReservationStatus, ...]] = {
+    ReservationStatus.HELD: (),
+    ReservationStatus.CONFIRMED: (ReservationStatus.CONFIRMED,),
+    ReservationStatus.SEATED: (ReservationStatus.CONFIRMED, ReservationStatus.SEATED),
+    ReservationStatus.COMPLETED: (
+        ReservationStatus.CONFIRMED,
+        ReservationStatus.SEATED,
+        ReservationStatus.COMPLETED,
+    ),
+    ReservationStatus.CANCELLED: (ReservationStatus.CANCELLED,),
+    ReservationStatus.NO_SHOW: (ReservationStatus.CONFIRMED, ReservationStatus.NO_SHOW),
+    # EXPIRED is only reachable by the sweep, which needs the hold backdated
+    # first; handled specially in _drive_to_state.
+    ReservationStatus.EXPIRED: (ReservationStatus.EXPIRED,),
+}
+
+
+def _drive_to_state(
+    service: ReservationService,
+    reservation_db: Session,
+    target: ReservationStatus,
+    *,
+    table_id: int = 7,
+    slot_start: time = _SLOT_START,
+) -> dict:
+    """Book a hold then walk it to ``target`` through production entry points.
+
+    Returns the resulting reservation dict. Used to set up the *source* state for
+    each row of the full transition matrix, so every legal edge is tested through
+    the same code path the API uses, and every illegal edge is tested from a real
+    state rather than an artificially-set one.
+    """
+    created = _book(service, table_id=table_id, slot_start=slot_start)
+    for step in _PATH_TO_STATE[target]:
+        if step is ReservationStatus.CANCELLED:
+            service.cancel(created["id"], user_id="u-1", audit=_ACTOR)
+        elif step is ReservationStatus.EXPIRED:
+            # Backdate the hold past its TTL, then run the sweep — the only way
+            # EXPIRED is produced in production.
+            row = reservation_db.get(Reservation, created["id"])
+            assert row is not None
+            row.expires_at = utc_now_naive() - timedelta(seconds=1)
+            reservation_db.commit()
+            service.expire_holds(audit=_ACTOR)
+        else:
+            service.set_reservation_status(created["id"], step, audit=_ACTOR)
+    reservation_db.expire_all()
+    return created
+
+
 # ---------------------------------------------------------------------------
 # Schema invariants — the ones that make the concurrency guarantee real
 # ---------------------------------------------------------------------------
@@ -1192,6 +1246,135 @@ class TestStateMachine:
         # index would disagree.
         terminal = {s for s in ReservationStatus if ReservationService.is_terminal(s)}
         assert not (ACTIVE_STATUSES & terminal)
+
+    # -- the full transition matrix (DDL task #5: "七态流转全用例过") ---------
+    #
+    # The tests above exercise the happy path and a handful of chosen illegal
+    # edges. This one is exhaustive: every one of the 7 x 7 = 49 (source, target)
+    # pairs, asserted against ALLOWED_TRANSITIONS as the single source of truth.
+    # A new state added to the enum without a matching transition row, or a legal
+    # edge silently dropped, fails here rather than in production.
+    #
+    # Transitions are driven through ``set_reservation_status`` — the generic staff
+    # entry point — so the matrix tests the guard table itself. The dedicated
+    # verbs (confirm/cancel/mark_no_show) are thin wrappers over the same
+    # ``_transition`` and have their own tests above and in TestHoldExpiry.
+    #
+    # EXPIRED is the one deliberate exception: ``set_reservation_status`` rejects
+    # it from *every* source (it is produced only by the expiry sweep, so freeing
+    # a slot by voiding a hold always shows up in the audit trail as an expiry).
+    # Hence HELD→EXPIRED is legal in ALLOWED_TRANSITIONS but is asserted here as
+    # 20003-via-set_reservation_status, and its real path is covered by
+    # TestHoldExpiry::test_sweep_expires_a_lapsed_hold.
+
+    def test_full_transition_matrix(self, reservation_db: Session) -> None:
+        """All 49 (source, target) pairs behave exactly as ALLOWED_TRANSITIONS says."""
+        service = ReservationService()
+        legal_count = 0
+        illegal_count = 0
+
+        # Each cell books on its own table_id: a reservation left in an *active*
+        # state (HELD/CONFIRMED/SEATED) still occupies its slot, so reusing one
+        # table_id across cells would collide on the §5.3 unique index and the
+        # setup itself would 20001. A fresh table per cell isolates them.
+        table_id = 0
+        for source in ReservationStatus:
+            for target in ReservationStatus:
+                table_id += 1
+                created = _drive_to_state(service, reservation_db, source, table_id=table_id)
+                rid = created["id"]
+
+                # Precondition: the setup actually reached the intended source.
+                reservation_db.expire_all()
+                assert reservation_db.get(Reservation, rid).status is source
+
+                legal = (
+                    target in ReservationService.ALLOWED_TRANSITIONS[source]
+                    and target is not ReservationStatus.EXPIRED
+                )
+                if legal:
+                    legal_count += 1
+                    result = service.set_reservation_status(rid, target, audit=_ACTOR)
+                    assert result["status"] is target, f"{source}->{target} should succeed"
+                else:
+                    illegal_count += 1
+                    with pytest.raises(ApiError) as exc:
+                        service.set_reservation_status(rid, target, audit=_ACTOR)
+                    # Message hoisted to a variable: black and ruff format disagree
+                    # about a parenthesised multi-line assert message, and CI runs
+                    # both. (Same fix as in the migration's occupancy test.)
+                    edge = f"{source}->{target}"
+                    assert exc.value.code is ErrorCode.ILLEGAL_STATUS_TRANSITION, edge
+                    # The rejected transition must leave the row untouched.
+                    reservation_db.expire_all()
+                    assert reservation_db.get(Reservation, rid).status is source
+
+        # 7 legal edges, minus HELD->EXPIRED which is sweep-only -> 6 via this path.
+        assert legal_count == 6, f"expected 6 settable legal edges, got {legal_count}"
+        assert illegal_count == 49 - legal_count
+
+    def test_every_legal_edge_is_reachable_through_its_production_verb(
+        self, reservation_db: Session
+    ) -> None:
+        """The 7 legal edges each work through the verb a real caller would use.
+
+        The matrix above drives everything through ``set_reservation_status``. This
+        pins the *dedicated* entry points too, so a regression in ``confirm``'s
+        hold-expiry check, ``cancel``'s ownership path, ``mark_no_show``, or the
+        expiry sweep is caught at the verb level — not only via the generic path.
+        HELD→EXPIRED is included here (via the sweep), the one edge the matrix
+        deliberately routes elsewhere.
+        """
+        service = ReservationService()
+
+        # HELD → CONFIRMED via confirm()
+        c = _book(service, table_id=1)
+        assert service.confirm(c["id"], user_id="u-1", audit=_ACTOR)["status"] is (
+            ReservationStatus.CONFIRMED
+        )
+
+        # HELD → CANCELLED via cancel()
+        c = _book(service, table_id=2)
+        assert service.cancel(c["id"], user_id="u-1", audit=_ACTOR)["status"] is (
+            ReservationStatus.CANCELLED
+        )
+
+        # HELD → EXPIRED via the sweep
+        c = _book(service, table_id=3)
+        row = reservation_db.get(Reservation, c["id"])
+        assert row is not None
+        row.expires_at = utc_now_naive() - timedelta(seconds=1)
+        reservation_db.commit()
+        assert service.expire_holds(audit=_ACTOR) == 1
+        reservation_db.expire_all()
+        assert reservation_db.get(Reservation, c["id"]).status is ReservationStatus.EXPIRED
+
+        # CONFIRMED → SEATED, CONFIRMED → NO_SHOW, SEATED → COMPLETED
+        c = _book(service, table_id=4)
+        service.confirm(c["id"], user_id="u-1", audit=_ACTOR)
+        assert (
+            service.set_reservation_status(c["id"], ReservationStatus.SEATED, audit=_ACTOR)[
+                "status"
+            ]
+            is ReservationStatus.SEATED
+        )
+        assert (
+            service.set_reservation_status(c["id"], ReservationStatus.COMPLETED, audit=_ACTOR)[
+                "status"
+            ]
+            is ReservationStatus.COMPLETED
+        )
+
+        c = _book(service, table_id=5)
+        service.confirm(c["id"], user_id="u-1", audit=_ACTOR)
+        assert service.mark_no_show(c["id"], audit=_ACTOR)["status"] is (ReservationStatus.NO_SHOW)
+
+        # CONFIRMED → CANCELLED via cancel()
+        c = _book(service, table_id=6)
+        service.confirm(c["id"], user_id="u-1", audit=_ACTOR)
+        assert service.cancel(c["id"], user_id="u-1", audit=_ACTOR)["status"] is (
+            ReservationStatus.CANCELLED
+        )
 
 
 # ---------------------------------------------------------------------------
