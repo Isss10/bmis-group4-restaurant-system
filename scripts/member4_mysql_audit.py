@@ -5,7 +5,7 @@ import os
 import re
 import secrets
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from threading import Barrier
 
 from fastapi.testclient import TestClient
@@ -45,8 +45,14 @@ def main():
                 )
             )
     app = create_app(get_settings())
-    when = (datetime.now(UTC) + timedelta(days=1)).replace(microsecond=0, tzinfo=None)
-    slot = {"table_id": 1, "reservation_time": when.isoformat()}
+    slot_date = (datetime.now(UTC) + timedelta(days=1)).date()
+    slot_start = time(16, 30)
+    slot = {
+        "table_id": 1,
+        "slot_date": slot_date.isoformat(),
+        "slot_start": slot_start.isoformat(),
+        "party_size": 2,
+    }
     gate = Barrier(2)
     with TestClient(app) as client:
         tokens = []
@@ -72,7 +78,12 @@ def main():
             rows = session.scalar(
                 select(func.count())
                 .select_from(Reservation)
-                .where(Reservation.table_id == 1, Reservation.reservation_time == when)
+                .where(
+                    Reservation.table_id == slot["table_id"],
+                    Reservation.slot_date == slot_date,
+                    Reservation.slot_start == slot_start,
+                    Reservation.active_slot_key.is_not(None),
+                )
             )
     wins = sum(status in (200, 201) and code == 0 for status, code in replies)
     print(
