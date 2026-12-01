@@ -271,27 +271,34 @@ computed; questions 7–9 change what the analytics module measures. Deciding th
 means rewriting migrations and tests, which is the single most expensive rework available to this
 team.
 
-### 6.1 Membership rules proposed for review on 23 November
+### 6.1 Membership defaults in the running application on 1 December
 
-This draft gives M4 and M10 concrete acceptance cases for FR-MEM-03 and
-FR-MEM-05. Rows 5 and 6 remain open pending agreement. M4's 9 November API handoff describes
-the loyalty prototype. The prototype and its tests currently live in a nested
-project copy, while the running application exposes the Member10 authentication
-API and supplies the verified account ID for future loyalty calls.
+The following defaults describe FR-MEM-03–05 in the code merged through PRs #42
+and #45. Integration and acceptance tests should use these values on current
+`main`. Rows 5 and 6 above still track policy decisions. The deployed defaults
+document the application's behaviour while those decisions are open.
 
-| Rule | Proposed behaviour | Acceptance examples |
+| Tier seeded by migration `0005` | Minimum cumulative qualifying spend | Discount rate |
+|---|---:|---:|
+| `BRONZE` | ¥0.00 | 0% |
+| `SILVER` | ¥500.00 | 2% |
+| `GOLD` | ¥2,000.00 | 5% |
+| `PLATINUM` | ¥5,000.00 | 8% |
+
+The service selects the highest active tier whose threshold is at or below the
+account's recorded qualifying spend. An account at exactly ¥500.00 qualifies
+for `SILVER` under the seeded configuration. Redeeming points does not reduce
+qualifying spend. An authorised manager can change the seeded tier configuration.
+
+| Rule | Implemented behaviour | Acceptance examples |
 |---|---|---|
-| 5. Points earning and expiry | Award `floor(actual paid amount / ¥10)` once per completed order, using the order ID to deduplicate retries. Each award expires 12 calendar months after its recorded UTC earning time, using the last day of the target month if necessary. Exclude the points at the expiry instant. | ¥9.99 gives 0 points, ¥10 gives 1, and ¥29.99 gives 2. Re-delivery of the same order adds 0 new points. An award on 1 March 2027 expires at the same UTC time on 1 March 2028. |
-| 6. Coupon evaluation order | Validate ownership, availability, expiry and the minimum spend on the original subtotal. Apply any eligible tier discount first. An `EXCLUSIVE` coupon is used without other coupons. For `STACKABLE` coupons, apply percentage coupons on the remaining amount, then fixed-amount coupons. Within each class, evaluate in ascending issued-coupon ID order. Round each amount to cents using half-up rounding and cap the reduction at the remaining payable amount. A quote does not consume a coupon. | With no tier discount, a ¥100 subtotal, a 10% coupon and a ¥20 coupon produce ¥70 payable. A ¥30 fixed coupon against ¥10 remaining reduces the payable amount to ¥0. An `EXCLUSIVE` coupon and a second coupon together are rejected. |
+| 5. Points earning and expiry | The staff completion path uses the stored account ID and order total, and awards `floor(order total / ¥10)` once per order ID. A credited earning lot expires 365 days after its recorded UTC earning time. A completed order below ¥10 can still contribute qualifying spend. | ¥9.99 gives 0 points, ¥10 gives 1, and ¥29.99 gives 2. Re-delivery of the same completed order does not add points. An award on 1 March 2027 expires on 29 February 2028 under the 365-day rule. |
+| 6. Coupon evaluation order | The service validates ownership, availability, validity and the minimum spend on the original subtotal. The applicable tier discount is applied first. An `EXCLUSIVE` coupon cannot be used with another coupon. For `STACKABLE` coupons, percentage discounts run before fixed amounts, with ascending issued-coupon ID within each type. Each amount is rounded half-up to cents and capped at the current payable amount. A quote leaves the coupon unspent. | With no tier discount, a ¥100 subtotal, a 10% coupon and a ¥20 coupon produce ¥70 payable. A ¥30 fixed coupon against ¥10 remaining reduces the payable amount to ¥0. An `EXCLUSIVE` coupon plus a second coupon is rejected. |
 
-The prototype applies 365 elapsed days to points. For the March 2027 example
-that yields 29 February 2028, one day earlier than the proposed calendar rule.
-M4 can align the implementation and its expiry boundary tests after the team
-confirms the convention. For coupon acceptance, M4 and M5 can check that an
-accepted quote and the matching redemption agree when the order and coupons have
-not changed, and that two concurrent redemptions cannot spend the same issued
-coupon. See [Chapter 8](../report/08-implementation-membership.md) for the prototype
-and integration status.
+The 23 November expiry proposal was 12 calendar months. The same March 2027
+example would then expire on 1 March 2028. The team can use this boundary case
+to confirm the intended convention. For current routes and integration evidence,
+see [Chapter 8](../report/08-implementation-membership.md).
 
 ---
 

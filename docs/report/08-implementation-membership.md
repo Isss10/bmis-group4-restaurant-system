@@ -1,7 +1,7 @@
 <!--
   AUTHOR: M10 (RONG CONG)   SUPPORT: M4
   TARGET: 4 pages           DUE: 27 Nov 2026
-  STATUS: draft v1 (23 Nov 2026) — authentication and roles implemented; loyalty prototype pending integration
+  STATUS: revised draft (1 Dec 2026) — authentication, loyalty and order-completion integration
   SOURCES: docs/design/MEMBERSHIP_MEMBER10.md, docs/api/MEMBERSHIP_AUTH.md,
            docs/requirements/REQUIREMENTS.md §§4.3, 6, PR #10 and M4's loyalty handoff
 -->
@@ -11,9 +11,11 @@
 Objective (c) connects a customer's account to the services that use that identity.
 Member10 implements authentication, role enforcement and auditing of account
 changes. Member4 owns the loyalty ledger, tiers, coupons and their business audits.
-Authentication was merged in PR #10 (`44f3ae4`). This chapter describes the running
-authentication implementation at the 23 November main baseline (`7d08e38`) and
-records the loyalty prototype and its integration dependencies in §§8.3–8.5.
+Authentication merged in PR #10 (`44f3ae4`). Main at `38b41aa` includes the loyalty
+service and API from PR #42 and the verified order-to-points flow from PR #45.
+[Authentication](https://github.com/Isss10/bmis-group4-restaurant-system/pull/10) ·
+[Loyalty integration](https://github.com/Isss10/bmis-group4-restaurant-system/pull/42) ·
+[Order completion](https://github.com/Isss10/bmis-group4-restaurant-system/pull/45)
 
 ## 8.1 Registration and authentication (FR-MEM-01)
 
@@ -93,57 +95,60 @@ extra coordination for competing redemptions and a second mechanism to explain
 earlier changes. A ledger preserves that history, while the service still needs
 transactional allocation to prevent two requests from spending the same points.
 
-Member4's prototype associates each earning event with its order identifier and
+The loyalty service associates each earning event with its order identifier and
 rejects duplicate earning from a retried order-completion event. Each earning lot
 has its own expiry. Redemption consumes eligible lots and adds allocation records,
 while expiry can remove the remaining portion of a lot without rewriting the
 original earn event. For example, after earning 8 points and redeeming 3, expiry of
 the original lot removes the remaining 5. The ledger keeps all three movements.
 
-The proposed rule awards one point per complete ¥10 spent and expires points after
-12 months. The prototype awards the integer part of paid amount divided by ¥10 and
-sets the expiry exactly 365 days after earning. The distinction is relevant across a
-leap day. The requirements register leaves the expiry convention and earn policy
-open for a group decision. Member4 and Member10 need a shared contract entry and
-boundary examples before the team can accept the result as policy.
+The implemented calculation awards one point per complete ¥10 of the order amount
+and sets each award's expiry 365 days after earning. ¥9.99 earns no points, ¥10
+earns one point and ¥29.99 earns two. The earlier proposal specifies 12 calendar
+months, which can differ across a leap day. The requirements register records the
+implemented behaviour and keeps the expiry policy decision open for team review.
+[Requirements §6.1](../requirements/REQUIREMENTS.md)
+
+PR #45 connects this ledger to the ordering workflow. The customer order endpoint
+can associate an authenticated customer with the order using the subject of their
+verified session. Staff advance the order through its allowed states. When an order
+with a member ID reaches `COMPLETED`, the ordering service passes the stored order
+ID, member ID, order total and staff audit context to the loyalty service. Order
+status, the loyalty event and its audit entry for a positive points award share the
+same transaction. Guest orders have no member ID and do not award member points.
+A customer can see their updated balance and earning history through the membership
+summary and ledger endpoints. [Loyalty API](../../LOYALTY_API.md)
 
 ## 8.4 Membership tiers (FR-MEM-04)
 
-The loyalty prototype derives the tier from cumulative qualifying completed-order
-spend. Using spend keeps a customer's tier stable when they redeem points. The
-candidate seed data assigns `BRONZE`, `SILVER`, `GOLD` and `PLATINUM` at spend
-thresholds of ¥0, ¥500, ¥2,000 and ¥5,000, with corresponding discounts of 0%, 2%,
-5% and 8%. The prototype chooses the highest active qualifying tier. These are
-prototype thresholds for the **Should** requirement. The team's acceptance depends
-on agreeing the final values and exercising them through the running application.
+The loyalty service derives the tier from cumulative qualifying completed-order
+spend. Using spend keeps a customer's tier stable when they redeem points. Main's
+`0005` migration seeds `BRONZE`, `SILVER`, `GOLD` and `PLATINUM` at spend thresholds
+of ¥0, ¥500, ¥2,000 and ¥5,000, with corresponding discounts of 0%, 2%, 5% and 8%.
+The service chooses the highest active tier whose threshold the customer meets.
+For example, ¥499.99 qualifies for `BRONZE` and ¥500.00 qualifies for `SILVER`
+under the initial configuration. A manager or administrator can configure tiers
+through the loyalty API. [Tier defaults](../../src/data/migration/versions/0005_add_loyalty_tables.py)
 
 ## 8.5 Coupons and discount stacking (FR-MEM-05)
 
-The draft stacking policy allows a single `EXCLUSIVE` coupon or a compatible set
-of `STACKABLE` coupons. For stacking, the prototype applies the tier discount
+The implemented stacking rule allows a single `EXCLUSIVE` coupon or a compatible
+set of `STACKABLE` coupons. The loyalty service applies the tier discount
 first, then percentage coupons against the remaining payable amount, and then
 fixed-value coupons. It checks the minimum spend against the original subtotal.
 It uses a stable ordering within each coupon type, rounds monetary amounts to
 cents and caps discounts at the payable balance. Ownership, availability and
 validity checks apply before calculation. An exclusive coupon excludes another
-coupon. The prototype still applies the tier discount in that case.
+coupon. The tier discount also applies for an exclusive coupon.
 
 For a ¥100 order with no tier discount, a 10% coupon followed by a ¥20 coupon
 leaves ¥70 payable. Reversing the order leaves ¥72 payable, so ordering is part of
 the contract the customer sees. With an eligible 5% tier discount, a 10% coupon
-and a ¥20 coupon, the prototype produces ¥65.50. The coupon ordering rule remains
-open in Chapter 2 §2.6. An approved rule should give clear expected amounts for
-the order of deductions, rounding, exclusivity and the cap.
-
-The points, tier and coupon code is available in the nested M4 upload at this
-baseline, together with its own API handoff. Its router, data models and migration
-are absent from main's active application tree. The prototype's `0004` migration
-number overlaps the live auth revision. Its replacement revision and ordering
-integration depend on M4 and M8's work. The Order Service must pass a verified
-account and order identifier and the agreed paid amount for completion-linked
-earning. A successful test of the prototype supports its calculation design.
-End-to-end delivery also requires the running API, an applied migration and a test
-of the order-completion handoff.
+and a ¥20 coupon, the service produces ¥65.50. The quote operation computes the
+amount without consuming a coupon. Redemption binds a validated coupon to the
+order and locks the ownership row so a competing request cannot consume it twice.
+This is the behaviour shipped in PR #42. Chapter 2 §2.6 records the status of the
+team's policy review. [Loyalty API](../../LOYALTY_API.md)
 
 ## 8.6 Auditing membership changes (FR-MEM-06)
 
@@ -170,12 +175,19 @@ as well as administrator account creation, role and status changes.
 The API tests exercise registration, the refresh lifecycle, invalidation, role
 changes and failure atomicity. The cross-module authorisation tests use tokens from
 real login requests and check both the response and stored reservation ownership.
-The schema tests check the relationship between migrations and model metadata. PR
-#10's [MySQL CI run](https://github.com/Isss10/bmis-group4-restaurant-system/actions/runs/42481861999)
-exercised duplicate registration, refresh and administrator races, transactional
-rollback and the membership migration. At the current main baseline, the integration
-file contains a placeholder. This follow-up restores the real cases in isolated
-test schemas. Chapter 12 should use the new CI run when recording their outcome.
+The schema tests check the relationship between migrations and model metadata.
+PR #40 restored the MySQL membership integration suite in isolated test schemas.
+Its CI run passed the integration job, which exercises duplicate registration,
+session rotation, concurrent administrator changes, transactional audit rollback
+and preservation of data across an authentication migration. PR #45 adds a staff
+order test for the loyalty award, and PR #42 supplies loyalty API, service and
+MySQL test cases. [PR #40 CI run](https://github.com/Isss10/bmis-group4-restaurant-system/actions/runs/45206811771) ·
+[Staff order test](../../tests/unit/test_staff_api.py) ·
+[Loyalty MySQL tests](../../tests/integration/test_loyalty_mysql.py)
+The December acceptance adds a route-level check from customer login and order
+placement through staff completion and an updated membership ledger. It also
+checks the three tier transitions at their thresholds and one cent below.
+[Member10 December acceptance](../testing/MEMBERSHIP_MEMBER10_DEC_ACCEPTANCE.md)
 The frontend workflow runs type checking, session handling tests and a production
 build. The seven-state reservation handoff updates the booking fixture and
 historical migration checks while preserving the authentication acceptance
