@@ -1,4 +1,3 @@
-﻿
 from sqlalchemy.orm import Session
 
 from src.data.schema.review import DishRatingStats, Review
@@ -13,9 +12,7 @@ def calculate_content_similarity(dish_a_category: str, dish_b_category: str) -> 
     return 0.0
 
 
-def evaluate_precision_at_k(
-    recommended: list[int], actual: list[int], k: int
-) -> float:
+def evaluate_precision_at_k(recommended: list[int], actual: list[int], k: int) -> float:
     """Calculate Precision@K."""
     if k <= 0 or not recommended:
         return 0.0
@@ -32,17 +29,12 @@ def evaluate_mae(predictions: list[float], actuals: list[float]) -> float:
     return sum(abs(p - a) for p, a in zip(predictions, actuals, strict=False)) / len(predictions)
 
 
-def hybrid_recommend(
-    db: Session, user_id: int, top_k: int = 10
-) -> list[int]:
+def hybrid_recommend(db: Session, user_id: int, top_k: int = 10) -> list[int]:
     """
     Hybrid recommendation: 0.7 Collaborative Filtering + 0.3 Content-based.
     """
     candidates = (
-        db.query(DishRatingStats)
-        .order_by(DishRatingStats.bayesian_score.desc())
-        .limit(50)
-        .all()
+        db.query(DishRatingStats).order_by(DishRatingStats.bayesian_score.desc()).limit(50).all()
     )
 
     user_reviews = db.query(Review).filter(Review.customer_id == user_id).all()
