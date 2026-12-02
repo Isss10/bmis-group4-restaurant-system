@@ -1378,6 +1378,185 @@ class TestStateMachine:
 
 
 # ---------------------------------------------------------------------------
+# Aggregates for the analytics dashboard (REQUIREMENTS.md:152, FR-ANA-02/03/04)
+# ---------------------------------------------------------------------------
+
+
+def _seed_aggregates(session: Session) -> None:
+    """Insert a known spread of reservations for the aggregate tests.
+
+    Two dates so range filtering is observable, every status represented at least
+    once, and two tables sharing a date so per-table grouping is observable.
+    Written straight through the ORM rather than via ``book()`` because these
+    tests target the read-side aggregation, not the booking critical section.
+    """
+    rows = [
+        # table, slot_date,    slot_start,   status
+        (1, date(2026, 11, 5), time(19, 0), ReservationStatus.COMPLETED),
+        (1, date(2026, 11, 5), time(19, 30), ReservationStatus.SEATED),
+        (2, date(2026, 11, 5), time(20, 0), ReservationStatus.NO_SHOW),
+        (2, date(2026, 11, 6), time(12, 0), ReservationStatus.CANCELLED),
+        (3, date(2026, 11, 6), time(19, 0), ReservationStatus.COMPLETED),
+        (3, date(2026, 11, 7), time(19, 0), ReservationStatus.HELD),
+        (4, date(2026, 12, 1), time(19, 0), ReservationStatus.COMPLETED),
+    ]
+    for i, (table_id, slot_date, slot_start, status) in enumerate(rows, start=1):
+        session.add(
+            Reservation(
+                id=i,
+                user_id="u-1",
+                table_id=table_id,
+                slot_date=slot_date,
+                slot_start=slot_start,
+                party_size=2,
+                status=status,
+                expires_at=None,
+                version=1,
+            )
+        )
+    session.commit()
+
+
+class TestStatsAggregates:
+    """``ReservationService.stats`` and the repository aggregates behind it.
+
+    REQUIREMENTS.md:152 forbids the analytics module from querying ``reservations``
+    directly; it must consume these aggregates. So the dashboard's correctness
+    depends on these numbers being right — a wrong count here is a wrong chart
+    there, with no error in between.
+
+    These are read-only aggregates over seeded rows; ``reservation_db`` is the
+    shared in-memory SQLite session that already has the reservations table.
+    """
+
+    def test_status_counts_cover_all_seven_states_even_when_zero(
+        self, reservation_db: Session
+    ) -> None:
+        """Every status key is present, so the dashboard never branches on presence."""
+        _seed_aggregates(reservation_db)
+        _total, counts = ReservationRepository().count_by_status(
+            date_from=date(2026, 11, 1), date_to=date(2026, 11, 30)
+        )
+        assert set(counts) == set(ReservationStatus)
+        # CONFIRMED and EXPIRED have no rows in the seed but must still appear as 0.
+        assert counts[ReservationStatus.CONFIRMED] == 0
+        assert counts[ReservationStatus.EXPIRED] == 0
+
+    def test_total_equals_sum_of_status_counts(self, reservation_db: Session) -> None:
+        """A dashboard must be able to reconcile total against the breakdown.
+
+        If these ever diverge, every chart derived from them is suspect, so the
+        invariant is asserted directly rather than left implicit.
+        """
+        _seed_aggregates(reservation_db)
+        total, counts = ReservationRepository().count_by_status(
+            date_from=date(2026, 11, 1), date_to=date(2026, 11, 30)
+        )
+        assert total == sum(counts.values())
+        # November seed rows: ids 1-6 (id 7 is December, outside the range).
+        assert total == 6
+
+    def test_date_range_filters_inclusively_on_slot_date(self, reservation_db: Session) -> None:
+        """Bounds are inclusive, and the December row is excluded from a November range."""
+        _seed_aggregates(reservation_db)
+        repo = ReservationRepository()
+
+        nov = repo.count_by_status(date_from=date(2026, 11, 1), date_to=date(2026, 11, 30))[0]
+        only_first = repo.count_by_status(date_from=date(2026, 11, 5), date_to=date(2026, 11, 5))[0]
+        everything = repo.count_by_status()[0]
+
+        assert nov == 6
+        assert only_first == 3  # the three 2026-11-05 rows
+        assert everything == 7  # no bounds -> all seven rows
+
+    def test_no_show_rate_is_computable_from_counts(self, reservation_db: Session) -> None:
+        """FR-ANA-04: NO_SHOW / (NO_SHOW + COMPLETED) — M6's formula, fed by our counts.
+
+        The service deliberately returns counts, not the ratio: the rate is M6's
+        metric definition. This test computes it the way M6 would, to prove the
+        counts make the formula work (and that the denominator excludes
+        CANCELLED, which is the whole point of NO_SHOW being its own state).
+        """
+        _seed_aggregates(reservation_db)
+        _total, counts = ReservationRepository().count_by_status(
+            date_from=date(2026, 11, 1), date_to=date(2026, 11, 30)
+        )
+        no_show = counts[ReservationStatus.NO_SHOW]
+        completed = counts[ReservationStatus.COMPLETED]
+        assert no_show == 1 and completed == 2
+        assert no_show / (no_show + completed) == pytest.approx(1 / 3)
+
+    def test_seatings_count_only_states_where_a_guest_sat(self, reservation_db: Session) -> None:
+        """FR-ANA-02 turnover counts SEATED + COMPLETED, not holds or cancellations.
+
+        Counting a HELD or CANCELLED row as a "seating" would inflate turnover with
+        tables nobody occupied — the metric would measure bookings, not seatings.
+        """
+        _seed_aggregates(reservation_db)
+        seatings = ReservationRepository().seatings_by_table(
+            date_from=date(2026, 11, 1), date_to=date(2026, 11, 30)
+        )
+        # table 1 has one SEATED + one COMPLETED on 11-05; table 3 one COMPLETED on
+        # 11-06. table 2's rows are NO_SHOW/CANCELLED and must not appear.
+        as_map = {(row["table_id"], row["date"].isoformat()): row["seatings"] for row in seatings}
+        assert as_map == {(1, "2026-11-05"): 2, (3, "2026-11-06"): 1}
+        assert all(row["table_id"] != 2 for row in seatings)
+
+    def test_demand_excludes_cancelled_and_expired_but_keeps_no_show(
+        self, reservation_db: Session
+    ) -> None:
+        """FR-ANA-03 demand keeps NO_SHOW (guest wanted the table), drops CANCELLED/EXPIRED."""
+        _seed_aggregates(reservation_db)
+        demand = ReservationRepository().demand_by_slot(
+            date_from=date(2026, 11, 1), date_to=date(2026, 11, 30)
+        )
+        total_demand = sum(row["count"] for row in demand)
+        # November rows minus the one CANCELLED (table 2, 11-06) = 6 - 1 = 5.
+        # NO_SHOW is retained, so it is 5 not 4.
+        assert total_demand == 5
+
+    def test_demand_uses_iso_weekday_and_hour(self, reservation_db: Session) -> None:
+        """Weekday is 1-based ISO (Mon=1..Sun=7) so dashboard labels are not off by one."""
+        _seed_aggregates(reservation_db)
+        demand = ReservationRepository().demand_by_slot(
+            date_from=date(2026, 11, 5), date_to=date(2026, 11, 5)
+        )
+        # 2026-11-05 is a Thursday -> isoweekday 4.
+        assert all(row["weekday"] == 4 for row in demand)
+        assert all(1 <= row["weekday"] <= 7 for row in demand)
+        assert all(0 <= row["hour"] <= 23 for row in demand)
+
+    def test_service_stats_shape_and_serialisation(self, reservation_db: Session) -> None:
+        """``service.stats`` returns JSON-ready values: ISO date strings, uppercase keys."""
+        _seed_aggregates(reservation_db)
+        data = ReservationService().stats(date_from=date(2026, 11, 1), date_to=date(2026, 11, 30))
+        assert data["date_from"] == "2026-11-01"
+        assert data["date_to"] == "2026-11-30"
+        assert data["total"] == 6
+        # Keys are the uppercase enum values (M1's PR #47 ruling), all seven present.
+        assert set(data["status_counts"]) == {s.value for s in ReservationStatus}
+        assert data["status_counts"]["NO_SHOW"] == 1
+        # seatings dates are ISO strings, not date objects (must survive JSON).
+        assert all(isinstance(row["date"], str) for row in data["seatings_by_table"])
+
+    def test_service_stats_rejects_an_inverted_range(self, reservation_db: Session) -> None:
+        """date_from after date_to is a 10001, not a silent empty result.
+
+        An inverted range would otherwise return zeros that look like a quiet
+        month — a wrong answer nobody questions.
+        """
+        with pytest.raises(ApiError) as exc:
+            ReservationService().stats(date_from=date(2026, 12, 1), date_to=date(2026, 11, 1))
+        assert exc.value.code is ErrorCode.VALIDATION_FAILED
+
+    def test_service_stats_without_bounds_covers_everything(self, reservation_db: Session) -> None:
+        _seed_aggregates(reservation_db)
+        data = ReservationService().stats()
+        assert data["total"] == 7
+        assert data["date_from"] is None and data["date_to"] is None
+
+
+# ---------------------------------------------------------------------------
 # Ownership (FR-RES-06)
 # ---------------------------------------------------------------------------
 

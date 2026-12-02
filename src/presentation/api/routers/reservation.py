@@ -71,9 +71,25 @@ Staff = Annotated[TokenPayload, Depends(require_staff())]
 # them — both scope by role *inside* the handler instead.
 AnyUser = Annotated[TokenPayload, Depends(require_roles(*Role))]
 
+# Manager-or-admin only. The stats endpoint exposes aggregate business figures
+# (occupancy, turnover, no-show counts) across *all* customers, which is
+# back-office data: REQUIREMENTS.md:34 scopes the analytics dashboard to
+# `manager`. Hoisted to a singleton for the same reason as AnyUser.
+Manager = Annotated[TokenPayload, Depends(require_roles(Role.MANAGER, Role.ADMIN))]
+
 # Likewise for the availability query parameter, so the OpenAPI description is
 # declared once rather than repeated per endpoint.
 SlotDateQuery = Annotated[date, Query(description="Date to check, e.g. 2026-12-01.")]
+
+# Date-range query params for the stats endpoint. `date_from`/`date_to` rather
+# than `from`/`to` because `from` is a Python keyword and would need an alias.
+# Both optional so an unbounded "all time" aggregate is a valid request.
+DateFromQuery = Annotated[
+    date | None, Query(description="Inclusive start of the dining-date range, e.g. 2026-11-01.")
+]
+DateToQuery = Annotated[
+    date | None, Query(description="Inclusive end of the dining-date range, e.g. 2026-11-30.")
+]
 
 # Maximum party size the prototype accepts. Not a business rule from the
 # contract — there is no table-capacity catalog to validate against yet (see
@@ -196,6 +212,31 @@ def get_availability(
     fields until that table exists (see ``DEFAULT_TABLE_IDS`` in the service).
     """
     data = service.availability(slot_date)
+    return success(data, request_id=_request_id(request))
+
+
+@router.get("/stats", summary="Reservation aggregates for the manager dashboard")
+def get_reservation_stats(
+    request: Request,
+    _identity: Manager,
+    date_from: DateFromQuery = None,
+    date_to: DateToQuery = None,
+) -> dict[str, Any]:
+    """Reservation counts and seatings over a dining-date range (serves FR-ANA-02/03/04).
+
+    Exists because ``REQUIREMENTS.md``:152 forbids the analytics module from
+    writing cross-module SQL — the dashboard must consume aggregates that M2
+    provides. Returns raw counts; M6 owns the ratio definitions (the no-show rate
+    formula is FR-ANA-04's, not this module's).
+
+    Manager/admin only: these are aggregate business figures spanning every
+    customer's bookings, which REQUIREMENTS.md:34 scopes to the manager role. A
+    customer token gets 30003, not 401 — the caller is identified, just not
+    allowed.
+
+    Filtering is on the **dining date** (``slot_date``), not the order date.
+    """
+    data = service.stats(date_from=date_from, date_to=date_to)
     return success(data, request_id=_request_id(request))
 
 
