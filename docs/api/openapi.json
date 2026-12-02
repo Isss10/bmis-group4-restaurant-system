@@ -956,6 +956,7 @@
             "type": "integer"
           },
           "quantity": {
+            "exclusiveMinimum": 0.0,
             "title": "Quantity",
             "type": "integer"
           }
@@ -2784,6 +2785,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Create Order",
         "tags": [
           "ordering"
@@ -3087,6 +3093,86 @@
           }
         ],
         "summary": "Sweep lapsed holds to EXPIRED",
+        "tags": [
+          "reservation",
+          "reservation"
+        ]
+      }
+    },
+    "/api/v1/reservations/stats": {
+      "get": {
+        "description": "Reservation counts and seatings over a dining-date range (serves FR-ANA-02/03/04).\n\nExists because ``REQUIREMENTS.md``:152 forbids the analytics module from\nwriting cross-module SQL — the dashboard must consume aggregates that M2\nprovides. Returns raw counts; M6 owns the ratio definitions (the no-show rate\nformula is FR-ANA-04's, not this module's).\n\nManager/admin only: these are aggregate business figures spanning every\ncustomer's bookings, which REQUIREMENTS.md:34 scopes to the manager role. A\ncustomer token gets 30003, not 401 — the caller is identified, just not\nallowed.\n\nFiltering is on the **dining date** (``slot_date``), not the order date.",
+        "operationId": "get_reservation_stats_api_v1_reservations_stats_get",
+        "parameters": [
+          {
+            "description": "Inclusive start of the dining-date range, e.g. 2026-11-01.",
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start of the dining-date range, e.g. 2026-11-01.",
+              "title": "Date From"
+            }
+          },
+          {
+            "description": "Inclusive end of the dining-date range, e.g. 2026-11-30.",
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end of the dining-date range, e.g. 2026-11-30.",
+              "title": "Date To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Reservation Stats Api V1 Reservations Stats Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reservation aggregates for the manager dashboard",
         "tags": [
           "reservation",
           "reservation"
