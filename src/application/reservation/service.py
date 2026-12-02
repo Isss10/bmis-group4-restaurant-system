@@ -220,6 +220,73 @@ class ReservationService:
             for table_id in wanted
         ]
 
+    # -- aggregates for the analytics dashboard ------------------------------
+    def stats(
+        self,
+        *,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> dict[str, Any]:
+        """Reservation aggregates for the manager dashboard (serves FR-ANA-02/03/04).
+
+        This exists because ``REQUIREMENTS.md``:152 forbids the analytics module
+        from writing cross-module SQL — it may only consume the aggregate
+        endpoints that M2/M5 provide. This is M2's half of that contract.
+
+        Deliberately returns **counts, not ratios**. The no-show *rate* is a
+        metric definition owned by M6 (FR-ANA-04 fixes the formula as
+        ``NO_SHOW / (NO_SHOW + COMPLETED)``); computing it here would move a
+        dashboard semantic into the reservation module and make the two modules
+        disagree the moment M6 refines the definition.
+
+        Args:
+            date_from: inclusive lower bound on the dining date.
+            date_to: inclusive upper bound on the dining date.
+
+        Raises:
+            ApiError: 10001 if ``date_from`` is after ``date_to``. Validating the
+                ordering matters: a reversed range silently returns empty
+                aggregates, and an empty dashboard looks identical to a quiet
+                month — the kind of wrong answer nobody questions.
+        """
+        if date_from is not None and date_to is not None and date_from > date_to:
+            raise validation_failed(
+                errors=[
+                    {
+                        "field": "date_from",
+                        "detail": f"date_from {date_from.isoformat()} is after "
+                        f"date_to {date_to.isoformat()}",
+                    }
+                ],
+                message="date_from must not be after date_to",
+            )
+
+        total, counts = self.repository.count_by_status(date_from=date_from, date_to=date_to)
+        seatings = self.repository.seatings_by_table(date_from=date_from, date_to=date_to)
+        demand = self.repository.demand_by_slot(date_from=date_from, date_to=date_to)
+
+        return {
+            "date_from": date_from.isoformat() if date_from else None,
+            "date_to": date_to.isoformat() if date_to else None,
+            "total": total,
+            # Keyed by the exact uppercase enum value (M1's PR #47 ruling), so the
+            # dashboard can index by ReservationStatus without a translation layer.
+            "status_counts": {status.value: count for status, count in counts.items()},
+            # Serialise dates to ISO strings here rather than leaving `date`
+            # objects: the response crosses an HTTP boundary, and letting the
+            # encoder decide would make this endpoint's date spelling depend on
+            # whatever the router happens to configure.
+            "seatings_by_table": [
+                {
+                    "table_id": row["table_id"],
+                    "date": row["date"].isoformat(),
+                    "seatings": row["seatings"],
+                }
+                for row in seatings
+            ],
+            "demand_by_slot": demand,
+        }
+
     # -- booking ------------------------------------------------------------
     def create_reservation(
         self,

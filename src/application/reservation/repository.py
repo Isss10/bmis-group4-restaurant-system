@@ -64,7 +64,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 
 from src.common.audit import (
     ACTION_RESERVATION_CANCELLED,
@@ -270,6 +270,154 @@ class ReservationRepository:
                 )
             ).all()
             return list(rows)
+
+    # -- reads: aggregates --------------------------------------------------
+    # REQUIREMENTS.md:152 forbids the analytics module (M6) from writing
+    # cross-module SQL; it may only consume "the aggregate endpoints or database
+    # views that M2/M5 provide". These are the M2 half of that contract: the
+    # dashboard gets reservation-derived numbers from here, never by querying
+    # `reservations` itself.
+    #
+    # Two properties matter for that consumer:
+    #   * Every aggregate counts over the SAME set of rows for a given filter, so
+    #     `total` equals the sum of `status_counts.values()`. A dashboard that
+    #     cannot reconcile those two numbers cannot be trusted.
+    #   * Aggregates are plain counts, not ratios. The no-show *rate* is a metric
+    #     definition (FR-ANA-04: NO_SHOW / (NO_SHOW + COMPLETED)) and belongs to
+    #     M6, who owns the dashboard's semantics. Returning raw counts keeps that
+    #     boundary clean and lets M6 recompute any ratio without another endpoint.
+
+    def count_by_status(
+        self,
+        *,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> tuple[int, dict[ReservationStatus, int]]:
+        """Total and per-status reservation counts within an inclusive date range.
+
+        Returns ``(total, status_counts)`` where ``status_counts`` always contains
+        **all seven** statuses, including those with a count of zero. Emitting the
+        zero entries is deliberate: a dashboard iterating the vocabulary must not
+        have to branch on key presence, and a status that legitimately has no rows
+        this period is different from a status the query forgot about.
+
+        Args:
+            date_from: inclusive lower bound on ``slot_date``; ``None`` is open.
+            date_to: inclusive upper bound on ``slot_date``; ``None`` is open.
+
+        Filtering is on ``slot_date`` — the day the guest dines — not
+        ``created_at``. A booking placed in October for a November table that
+        never showed up is a *November* no-show; counting it by order date would
+        spread one guest's behaviour across two reporting periods.
+        """
+        with session_scope() as session:
+            conditions = []
+            if date_from is not None:
+                conditions.append(Reservation.slot_date >= date_from)
+            if date_to is not None:
+                conditions.append(Reservation.slot_date <= date_to)
+
+            stmt = select(Reservation.status, func.count()).group_by(Reservation.status)
+            if conditions:
+                stmt = stmt.where(and_(*conditions))
+
+            # Seed every status at zero first, then overlay what the GROUP BY
+            # found. A status absent from the result set therefore reads as 0
+            # rather than vanishing from the dict.
+            counts: dict[ReservationStatus, int] = dict.fromkeys(ReservationStatus, 0)
+            total = 0
+            for status, count in session.execute(stmt).all():
+                key = status if isinstance(status, ReservationStatus) else ReservationStatus(status)
+                counts[key] = int(count)
+                total += int(count)
+            return total, counts
+
+    def seatings_by_table(
+        self,
+        *,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> list[dict[str, Any]]:
+        """Seatings per table per day, for FR-ANA-02 (table turnover).
+
+        Counts only ``SEATED`` and ``COMPLETED`` — the states that mean a guest
+        actually sat down. Including ``HELD`` would count abandoned holds as
+        turnings, and including ``CANCELLED``/``NO_SHOW``/``EXPIRED`` would count
+        tables that were never occupied, inflating turnover.
+
+        Returns rows ordered by ``(slot_date, table_id)`` so the dashboard can
+        render a stable table without sorting client-side.
+        """
+        with session_scope() as session:
+            conditions = [
+                Reservation.status.in_([ReservationStatus.SEATED, ReservationStatus.COMPLETED])
+            ]
+            if date_from is not None:
+                conditions.append(Reservation.slot_date >= date_from)
+            if date_to is not None:
+                conditions.append(Reservation.slot_date <= date_to)
+
+            stmt = (
+                select(Reservation.table_id, Reservation.slot_date, func.count())
+                .where(and_(*conditions))
+                .group_by(Reservation.slot_date, Reservation.table_id)
+                .order_by(Reservation.slot_date, Reservation.table_id)
+            )
+            return [
+                {
+                    "table_id": table_id,
+                    "date": slot_date,
+                    "seatings": int(count),
+                }
+                for table_id, slot_date, count in session.execute(stmt).all()
+            ]
+
+    def demand_by_slot(
+        self,
+        *,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> list[dict[str, Any]]:
+        """Booking demand by weekday and hour, for FR-ANA-03 (demand heat map).
+
+        Excludes ``CANCELLED`` and ``EXPIRED``: the metric is *demand*, and a slot
+        that was cancelled or that lapsed unconfirmed does not represent a guest
+        wanting to dine. ``NO_SHOW`` is **kept** — that guest did demand the table
+        and simply did not arrive, which is exactly the signal a heat map of
+        demand should show.
+
+        Grouping is on the slot's weekday and hour. ``slot_start`` is a TIME
+        column, so the hour is extracted in SQL rather than in Python to keep the
+        aggregation on the database side.
+        """
+        with session_scope() as session:
+            # Portably deriving the weekday/hour differs between MySQL and SQLite
+            # (EXTRACT/HOUR vs strftime), so select the raw columns and group in
+            # Python. The row count here is small — one row per booking in range —
+            # and doing it in Python keeps a single code path instead of two
+            # dialect-specific queries that could drift.
+            conditions = [
+                Reservation.status.not_in([ReservationStatus.CANCELLED, ReservationStatus.EXPIRED])
+            ]
+            if date_from is not None:
+                conditions.append(Reservation.slot_date >= date_from)
+            if date_to is not None:
+                conditions.append(Reservation.slot_date <= date_to)
+
+            stmt = select(Reservation.slot_date, Reservation.slot_start).where(and_(*conditions))
+
+            buckets: dict[tuple[int, int], int] = {}
+            for slot_date, slot_start in session.execute(stmt).all():
+                # isoweekday(): Monday=1 .. Sunday=7. Chosen over weekday()
+                # (Monday=0) because the dashboard labels are 1-based and a
+                # zero-based weekday reads as an off-by-one bug in a report.
+                key = (slot_date.isoweekday(), slot_start.hour)
+                buckets[key] = buckets.get(key, 0) + 1
+
+            return [
+                {"weekday": weekday, "hour": hour, "count": count}
+                for (weekday, hour), count in sorted(buckets.items())
+            ]
 
     # -- writes -------------------------------------------------------------
     def book_slot(
