@@ -68,7 +68,10 @@ def audit(client, factory, password):
     results["login and identity"] = (
         client.get("/api/v1/auth/me", headers=customer).json()["data"]["role"] == "customer"
     )
-    slot = {"table_id": 1, "reservation_time": (datetime.now(UTC) + timedelta(days=2)).isoformat()}
+    # M2's 7-state contract (PR #47) replaced free-form reservation_time with a
+    # discrete slot: a date plus a start aligned to the frozen 30-minute grid.
+    slot_date = (datetime.now(UTC) + timedelta(days=2)).date()
+    slot = {"table_id": 1, "slot_date": slot_date.isoformat(), "slot_start": "19:30:00"}
     booked = client.post("/api/v1/reservations", headers=customer, json=slot)
     booked.raise_for_status()
     duplicate = client.post("/api/v1/reservations", headers=customer, json=slot)
