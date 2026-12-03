@@ -68,7 +68,12 @@ def audit(client, factory, password):
     results["login and identity"] = (
         client.get("/api/v1/auth/me", headers=customer).json()["data"]["role"] == "customer"
     )
-    slot = {"table_id": 1, "reservation_time": (datetime.now(UTC) + timedelta(days=2)).isoformat()}
+    slot = {
+        "table_id": 1,
+        "slot_date": (datetime.now(UTC) + timedelta(days=2)).date().isoformat(),
+        "slot_start": "16:30:00",
+        "party_size": 2,
+    }
     booked = client.post("/api/v1/reservations", headers=customer, json=slot)
     booked.raise_for_status()
     duplicate = client.post("/api/v1/reservations", headers=customer, json=slot)
