@@ -12,7 +12,7 @@ from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 
-# Alembic revision identifiers. Do not change these by hand.
+
 revision: str = 'e72085d06f5b'
 down_revision: Union[str, None] = 'b7e4c1a9d2f3'
 branch_labels: Union[str, Sequence[str], None] = None
@@ -20,12 +20,14 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    op.add_column('orders', sa.Column('reservation_id', sa.Integer(), nullable=True))
-    op.create_index(op.f('ix_orders_reservation_id'), 'orders', ['reservation_id'], unique=False)
-    op.create_foreign_key(op.f('fk_orders_reservation_id_reservations'), 'orders', 'reservations', ['reservation_id'], ['id'])
+    with op.batch_alter_table('orders', schema=None) as batch_op:
+        batch_op.add_column(sa.Column('reservation_id', sa.Integer(), nullable=True))
+        batch_op.create_index(batch_op.f('ix_orders_reservation_id'), ['reservation_id'], unique=False)
+        batch_op.create_foreign_key('fk_orders_reservation_id_reservations', 'reservations', ['reservation_id'], ['id'])
 
 
 def downgrade() -> None:
-    op.drop_constraint(op.f('fk_orders_reservation_id_reservations'), 'orders', type_='foreignkey')
-    op.drop_index(op.f('ix_orders_reservation_id'), table_name='orders')
-    op.drop_column('orders', 'reservation_id')
+    with op.batch_alter_table('orders', schema=None) as batch_op:
+        batch_op.drop_constraint('fk_orders_reservation_id_reservations', type_='foreignkey')
+        batch_op.drop_index(batch_op.f('ix_orders_reservation_id'))
+        batch_op.drop_column('reservation_id')

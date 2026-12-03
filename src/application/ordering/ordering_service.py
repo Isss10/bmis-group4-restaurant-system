@@ -75,6 +75,18 @@ class OrderingService:
     async def list_all_orders(self):
         return list(self.db.scalars(select(Order)).all())
 
+    async def has_ordered_dish(self, customer_id: str, dish_id: int) -> bool:
+        query = (
+            select(Order)
+            .join(OrderItem)
+            .where(
+                Order.user_id == customer_id,
+                Order.status == "COMPLETED",
+                OrderItem.dish_id == dish_id,
+            )
+        )
+        return self.db.scalar(query) is not None
+
     async def get_menu(self, category: str | None):
         query = select(Dish)
         if category:
@@ -99,13 +111,13 @@ class OrderingService:
         ]
 
     def set_order_status(
-            self,
-            order_id: int,
-            status: OrderStatus,
-            *,
-            actor_id: str,
-            actor_role: str,
-            request_id: str | None,
+        self,
+        order_id: int,
+        status: OrderStatus,
+        *,
+        actor_id: str,
+        actor_role: str,
+        request_id: str | None,
     ) -> dict[str, Any] | None:
         db = self._staff_db()
         row = db.scalar(select(Order).where(Order.id == order_id).with_for_update())

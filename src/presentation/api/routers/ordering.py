@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.ordering.ordering_service import OrderingService
 from src.common.envelope import Envelope
-from src.common.security import Role, TokenPayload, optional_customer, require_roles
+from src.common.security import Role, TokenPayload, require_roles
 from src.data.database import get_db
 from src.data.schema.order_schema import DishSchema, OrderCreateSchema, OrderSchema
 
@@ -61,5 +61,8 @@ async def list_orders(
     order_list = await service.list_all_orders()
     filtered_orders = [o for o in order_list if o.user_id == customer.sub]
     return Envelope(
-        code=0, message="ok", data=filtered_orders, request_id=getattr(request.state, "request_id", None)
+        code=0,
+        message="ok",
+        data=filtered_orders,
+        request_id=getattr(request.state, "request_id", None),
     )
