@@ -12,7 +12,8 @@ from src.application.ordering.models import (
     OrderStatus,
     normalize_order_status,
 )
-from src.common.errors import illegal_transition
+from src.application.reservation.service import ReservationService
+from src.common.errors import ApiError, illegal_transition
 from src.data.models.dish import Dish
 from src.data.models.order import Order
 from src.data.models.order_item import OrderItem
@@ -24,6 +25,18 @@ class OrderingService:
         self.db = db
 
     async def submit_order(self, payload: OrderCreateSchema, *, user_id: str | None = None):
+        if payload.reservation_id:
+            if not user_id:
+                raise ApiError(30001, "Authentication required for reservation binding")
+            svc = ReservationService()
+            try:
+                res = svc.get_reservation(payload.reservation_id, user_id=user_id)
+            except Exception as e:
+                raise ApiError(40001, "Reservation not found or not owned by user") from e
+
+            if not ReservationService.is_active(res["status"]):
+                raise ApiError(20003, "Reservation is not active")
+
         total_price = Decimal("0.00")
         order_items = []
 
@@ -41,6 +54,7 @@ class OrderingService:
             raise ValueError("Order must contain at least one item")
 
         new_order = Order(
+            reservation_id=payload.reservation_id,
             user_id=user_id,
             customer_name=payload.customer_name,
             total_price=total_price,
@@ -67,15 +81,10 @@ class OrderingService:
             query = query.where(Dish.category == category)
         return list(self.db.scalars(query).all())
 
-    # ---- Purely additive: staff back-office (FR-ORD-04) -------------------
-    # Synchronous on purpose. StaffService hands in a synchronous Session via
-    # session_scope(); the AsyncSession annotation on __init__ is a legacy
-    # mismatch (get_db yields Session). No existing method is touched.
     def _staff_db(self) -> Session:
         return cast(Session, self.db)
 
     def list_orders(self) -> list[dict[str, Any]]:
-        """All orders as plain dicts, id ascending — copies happen in-session."""
         db = self._staff_db()
         rows = db.scalars(select(Order).order_by(Order.id)).all()
         return [
@@ -90,20 +99,14 @@ class OrderingService:
         ]
 
     def set_order_status(
-        self,
-        order_id: int,
-        status: OrderStatus,
-        *,
-        actor_id: str,
-        actor_role: str,
-        request_id: str | None,
+            self,
+            order_id: int,
+            status: OrderStatus,
+            *,
+            actor_id: str,
+            actor_role: str,
+            request_id: str | None,
     ) -> dict[str, Any] | None:
-        """Advance one order. None => not found; illegal jump => ApiError 20003.
-
-        Existence is checked before the state machine so PATCH on an unknown id
-        is always 404/40001. Writes use the uppercase OrderStatus value, which
-        gradually normalises M5's lowercase 'pending' rows.
-        """
         db = self._staff_db()
         row = db.scalar(select(Order).where(Order.id == order_id).with_for_update())
         if row is None:
@@ -112,7 +115,7 @@ class OrderingService:
         if status not in ALLOWED_TRANSITIONS[current]:
             raise illegal_transition(f"{current.value} -> {status.value}")
         row.status = status.value
-        db.flush()  # commit is owned by StaffService's session_scope()
+        db.flush()
         if status == OrderStatus.COMPLETED and row.user_id is not None:
             LoyaltyService(db).award_completed_order(
                 OrderCompletedIn(user_id=row.user_id, paid_amount=Decimal(str(row.total_price))),
