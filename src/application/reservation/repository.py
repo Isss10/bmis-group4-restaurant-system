@@ -57,6 +57,8 @@ ARCHITECTURE.md §5.5 asks for.
 """
 
 from __future__ import annotations
+from src.data.reservation.models import DiningTable
+
 
 import logging
 from collections.abc import Iterable
@@ -741,3 +743,31 @@ def _default_action(target: ReservationStatus) -> str:
     if target is ReservationStatus.NO_SHOW:
         return ACTION_RESERVATION_NO_SHOW
     return ACTION_RESERVATION_STATUS_CHANGED
+  def get_all_dining_tables() -> list[dict]:
+    """M6 获取全部桌位列表，用于翻台率、区域统计"""
+    with session_scope() as session:
+        tables = session.query(DiningTable).all()
+        return [
+            {
+                "id": t.id,
+                "label": t.label,
+                "seats": t.seats,
+                "zone": t.zone.value if hasattr(t.zone, "value") else t.zone
+            }
+            for t in tables
+        ]
+
+
+def get_dining_table_by_id(table_id: int) -> dict | None:
+    """M6 根据桌位ID查询单条桌位，用于关联M2的seatings_by_table.table_id"""
+    with session_scope() as session:
+        table = session.query(DiningTable).filter(DiningTable.id == table_id).first()
+        if not table:
+            return None
+        return {
+            "id": table.id,
+            "label": table.label,
+            "seats": table.seats,
+            "zone": table.zone.value if hasattr(table.zone, "value") else table.zone
+        }
+
