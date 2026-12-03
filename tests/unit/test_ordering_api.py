@@ -33,8 +33,8 @@ def test_get_menu_with_category(client: TestClient):
 
 @pytest.mark.asyncio
 async def test_submit_order_service():
-    from src.data.schema.order_schema import OrderCreateSchema, OrderItemCreateSchema
     from src.application.ordering.ordering_service import OrderingService
+    from src.data.schema.order_schema import OrderCreateSchema, OrderItemCreateSchema
 
     mock_db = AsyncMock()
     service = OrderingService(mock_db)
