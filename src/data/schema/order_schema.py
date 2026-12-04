@@ -29,12 +29,14 @@ class OrderItemSchema(BaseModel):
 
 
 class OrderCreateSchema(BaseModel):
+    reservation_id: int | None = None
     customer_name: str
     items: list[OrderItemCreateSchema]
 
 
 class OrderSchema(BaseModel):
     id: int
+    reservation_id: int | None = None
     customer_name: str
     total_price: float
     status: str

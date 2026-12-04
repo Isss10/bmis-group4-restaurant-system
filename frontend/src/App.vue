@@ -2,49 +2,52 @@
   <div class="container">
     <h1>Restaurant Ordering System</h1>
 
-<nav class="page-nav">
-  <button @click="currentPage = 'ordering'">Menu</button>
-  <button @click="currentPage = 'analytics'">Manager Dashboard</button>
-</nav>
-<AnalyticsDashboard v-if="currentPage === 'analytics'" />
+    <nav class="page-nav">
+      <button @click="currentPage = 'ordering'">Menu</button>
+      <button @click="currentPage = 'booking'">Book a Table</button>
+      <button @click="currentPage = 'analytics'">Manager Dashboard</button>
+    </nav>
 
-<div v-else>
+    <AnalyticsDashboard v-if="currentPage === 'analytics'" />
+    <CustomerBooking v-else-if="currentPage === 'booking'" />
 
-    <!-- Category Filter -->
-    <div class="category-bar">
-      <button
-        v-for="cat in categoryList"
-        :key="cat"
-        :class="{ active: selectedCategory === cat }"
-        @click="selectedCategory = cat"
-      >
-        {{ cat }}
-      </button>
-    </div>
+    <div v-else>
+      <div class="category-bar">
+        <button
+          v-for="cat in categoryList"
+          :key="cat"
+          :class="{ active: selectedCategory === cat }"
+          @click="selectedCategory = cat"
+        >
+          {{ cat }}
+        </button>
+      </div>
 
-    <div class="food-list">
-      <div class="food-item" v-for="food in filteredFoodList" :key="food.id">
-        <h3>{{ food.name }}</h3>
-        <p>Price: ${{ food.price }}</p >
-        <p class="category-tag">{{ food.category }}</p >
-        <button @click="addToCart(food)">Add to Cart</button>
+      <div class="food-list">
+        <div class="food-item" v-for="food in filteredFoodList" :key="food.id">
+          <h3>{{ food.name }}</h3>
+          <p>Price: ${{ food.price }}</p>
+          <p class="category-tag">{{ food.category }}</p>
+          <button @click="addToCart(food)">Add to Cart</button>
+        </div>
+      </div>
+
+      <div class="cart">
+        <h2>🛒 Shopping Cart</h2>
+        <div v-if="cart.length === 0" class="empty">Your cart is empty</div>
+        <div v-for="(item, index) in cart" :key="index" class="cart-item">
+          {{ item.name }} × {{ item.count }} = ${{ item.price * item.count }}
+          <button @click="reduceCount(index)" :disabled="item.count <= 1">-</button>
+        </div>
+        <div v-if="cart.length > 0" class="total">
+          <p>Total: ${{ totalPrice }}</p>
+          <label>Name on order <input v-model.trim="customerName" maxlength="100" /></label>
+          <br />
+          <label>Reservation ID (Required) <input type="number" v-model.number="reservationId" /></label>
+          <button @click="submitOrder">Submit Order</button>
+        </div>
       </div>
     </div>
-
-    <div class="cart">
-      <h2>🛒 Shopping Cart</h2>
-      <div v-if="cart.length === 0" class="empty">Your cart is empty</div>
-      <div v-for="(item, index) in cart" :key="index" class="cart-item">
-        {{ item.name }} × {{ item.count }} = ${{ item.price * item.count }}
-        <button @click="reduceCount(index)" :disabled="item.count <= 1">-</button>
-      </div>
-      <div v-if="cart.length > 0" class="total">
-        <p>Total: ${{ totalPrice }}</p >
-        <label>Name on order <input v-model.trim="customerName" maxlength="100" /></label>
-        <button @click="submitOrder">Submit Order</button>
-      </div>
-    </div>
-  </div>
   </div>
 </template>
 
@@ -54,8 +57,9 @@ import axios from 'axios'
 import { ElMessage } from 'element-plus'
 
 import AnalyticsDashboard from './components/AnalyticsDashboard.vue'
+import CustomerBooking from './components/CustomerBooking.vue'
 
-const currentPage = ref<'ordering' | 'analytics'>('ordering')
+const currentPage = ref<'ordering' | 'booking' | 'analytics'>('ordering')
 
 interface Food {
   id: number
@@ -67,7 +71,6 @@ interface CartItem extends Food {
   count: number
 }
 
-// Fallback mock menu data with category
 const mockFoodList: Food[] = [
   { id: 1, name: 'Signature Fried Rice', price: 18, category: 'Main' },
   { id: 2, name: 'Tomato with Egg', price: 16, category: 'Main' },
@@ -79,35 +82,27 @@ const mockFoodList: Food[] = [
 
 const foodList = ref<Food[]>([])
 const customerName = ref("")
+const reservationId = ref<number | null>(null)
 const cart = ref<CartItem[]>([])
 const selectedCategory = ref<string>('All')
 
-// Get unique category list
 const categoryList = computed(() => {
   const cats = new Set(foodList.value.map(f => f.category))
   return ['All', ...cats]
 })
 
-// Filter food by selected category
 const filteredFoodList = computed(() => {
   if (selectedCategory.value === 'All') return foodList.value
   return foodList.value.filter(f => f.category === selectedCategory.value)
 })
 
-// Load menu: request backend api, fallback to mock data for reserved 50001 endpoint
 const loadMenu = async () => {
   try {
     const res = await axios.get("/api/v1/orders/menu")
     if (res.data.code === 0) {
       foodList.value = res.data.data
-    } else if (res.data.code === 50001) {
-      ElMessage.info("Menu API is not implemented, showing local mock data")
-      foodList.value = mockFoodList
     }
   } catch (err: any) {
-    if (err.response?.data?.code === 50001) {
-      ElMessage.info("Menu API is not implemented, showing local mock data")
-    }
     foodList.value = mockFoodList
   }
 }
@@ -133,14 +128,19 @@ const totalPrice = computed(() => {
   return cart.value.reduce((sum, item) => sum + item.price * item.count, 0)
 })
 
-// Submit order, handle reserved api status code 50001 according to api spec
 const submitOrder = async () => {
   if (cart.value.length === 0) {
     ElMessage.warning("Cart is empty, cannot submit order")
     return
   }
+  if (!reservationId.value) {
+    ElMessage.warning("Please enter a valid Reservation ID to place an order")
+    return
+  }
+
   try {
     const submitData = {
+      reservation_id: reservationId.value,
       customer_name: customerName.value || "Guest",
       items: cart.value.map(item => ({
         dish_id: item.id,
@@ -154,14 +154,13 @@ const submitOrder = async () => {
     if (res.data.code === 0) {
       ElMessage.success(`Order submitted successfully! Total: $${totalPrice.value}`)
       cart.value = []
-    } else if (res.data.code === 50001) {
-      ElMessage.warning("Notice: Order API is not implemented, cannot submit order now")
+      reservationId.value = null
     } else {
       ElMessage.error(`Order failed: ${res.data.message}`)
     }
   } catch (err: any) {
-    if (err.response?.data?.code === 50001) {
-      ElMessage.warning("Notice: Order API is not implemented, cannot submit order now")
+    if (err.response?.data?.detail) {
+      ElMessage.error(`Error: ${err.response.data.detail}`)
     } else {
       ElMessage.error("Cannot connect to backend server")
     }
@@ -174,56 +173,16 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.container {
-  max-width: 700px;
-  margin: 30px auto;
-  padding: 0 20px;
-}
-.category-bar {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 20px;
-}
-.category-bar button {
-  padding: 6px 12px;
-  border: 1px solid #ccc;
-  background: #fff;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.category-bar button.active {
-  background: #222;
-  color: white;
-  border-color: #222;
-}
-.food-list {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  margin-bottom: 30px;
-}
-.food-item {
-  border: 1px solid #ddd;
-  padding: 12px;
-  border-radius: 8px;
-}
-.category-tag {
-  font-size: 0.8rem;
-  color: #666;
-  margin:4px 0;
-}
-.cart {
-  border: 1px solid #ccc;
-  padding: 16px;
-  border-radius: 8px;
-}
-.cart-item {
-  margin: 6px 0;
-}
-button {
-  margin-left: 8px;
-  padding: 4px 8px;
-  cursor: pointer;
-}
+.container { max-width: 700px; margin: 30px auto; padding: 0 20px; }
+.page-nav { display: flex; gap: 10px; margin-bottom: 20px; }
+.page-nav button { padding: 8px 16px; cursor: pointer; }
+.category-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+.category-bar button { padding: 6px 12px; border: 1px solid #ccc; background: #fff; border-radius: 6px; cursor: pointer; }
+.category-bar button.active { background: #222; color: white; border-color: #222; }
+.food-list { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 30px; }
+.food-item { border: 1px solid #ddd; padding: 12px; border-radius: 8px; }
+.category-tag { font-size: 0.8rem; color: #666; margin: 4px 0; }
+.cart { border: 1px solid #ccc; padding: 16px; border-radius: 8px; }
+.cart-item { margin: 6px 0; }
+button { margin-left: 8px; padding: 4px 8px; cursor: pointer; }
 </style>
