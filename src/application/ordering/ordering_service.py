@@ -13,7 +13,11 @@ from src.application.ordering.models import (
     normalize_order_status,
 )
 from src.application.reservation.service import ReservationService
-from src.common.errors import ApiError, illegal_transition
+from src.common.errors import (
+    ApiError,
+    ErrorCode,
+    illegal_transition,
+)
 from src.data.models.dish import Dish
 from src.data.models.order import Order
 from src.data.models.order_item import OrderItem
@@ -27,15 +31,15 @@ class OrderingService:
     async def submit_order(self, payload: OrderCreateSchema, *, user_id: str | None = None):
         if payload.reservation_id:
             if not user_id:
-                raise ApiError(30001, "Authentication required for reservation binding")
+                raise ApiError(ErrorCode.CREDENTIALS_MISSING)
             svc = ReservationService()
             try:
                 res = svc.get_reservation(payload.reservation_id, user_id=user_id)
             except Exception as e:
-                raise ApiError(40001, "Reservation not found or not owned by user") from e
+                raise ApiError(ErrorCode.RESOURCE_NOT_FOUND) from e
 
             if not ReservationService.is_active(res["status"]):
-                raise ApiError(20003, "Reservation is not active")
+                raise ApiError(ErrorCode.ILLEGAL_STATUS_TRANSITION)
 
         total_price = Decimal("0.00")
         order_items = []
