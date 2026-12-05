@@ -1,7 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from src.application.ordering.ordering_service import OrderingService
 from src.common.envelope import Envelope
@@ -13,7 +13,7 @@ router = APIRouter()
 
 
 @router.get("/menu", response_model=Envelope[list[DishSchema]])
-async def get_menu(db: Annotated[AsyncSession, Depends(get_db)], category: str | None = None):
+async def get_menu(db: Annotated[Session, Depends(get_db)], category: str | None = None):
     service = OrderingService(db)
     dish_list = await service.get_menu(category=category)
     return Envelope(code=0, message="ok", data=dish_list, request_id=None)
@@ -23,7 +23,7 @@ async def get_menu(db: Annotated[AsyncSession, Depends(get_db)], category: str |
 async def create_order(
     request: Request,
     order_data: OrderCreateSchema,
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db)],
     customer: Annotated[TokenPayload, Depends(require_roles(Role.CUSTOMER))],
 ):
     service = OrderingService(db)
@@ -37,7 +37,7 @@ async def create_order(
 async def get_order(
     request: Request,
     order_id: int,
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db)],
     customer: Annotated[TokenPayload, Depends(require_roles(Role.CUSTOMER))],
 ):
     service = OrderingService(db)
@@ -54,7 +54,7 @@ async def get_order(
 @router.get("/", response_model=Envelope[list[OrderSchema]])
 async def list_orders(
     request: Request,
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db)],
     customer: Annotated[TokenPayload, Depends(require_roles(Role.CUSTOMER))],
 ):
     service = OrderingService(db)
