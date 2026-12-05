@@ -6,10 +6,12 @@
       <button @click="currentPage = 'ordering'">Menu</button>
       <button @click="currentPage = 'booking'">Book a Table</button>
       <button @click="currentPage = 'analytics'">Manager Dashboard</button>
+      <button @click="currentPage = 'staff'">Staff Desk</button>
     </nav>
 
     <AnalyticsDashboard v-if="currentPage === 'analytics'" />
     <CustomerBooking v-else-if="currentPage === 'booking'" />
+    <StaffDashboard v-else-if="currentPage === 'staff'" />
 
     <div v-else>
       <div class="category-bar">
@@ -58,8 +60,9 @@ import { ElMessage } from 'element-plus'
 
 import AnalyticsDashboard from './components/AnalyticsDashboard.vue'
 import CustomerBooking from './components/CustomerBooking.vue'
+import StaffDashboard from './components/StaffDashboard.vue'
 
-const currentPage = ref<'ordering' | 'booking' | 'analytics'>('ordering')
+const currentPage = ref<'ordering' | 'booking' | 'analytics' | 'staff'>('ordering')
 
 interface Food {
   id: number
