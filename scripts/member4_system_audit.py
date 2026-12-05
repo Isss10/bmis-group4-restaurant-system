@@ -65,6 +65,7 @@ def audit(client, factory, password):
         return {"Authorization": "Bearer " + res.json()["data"]["access_token"]}
 
     customer, waiter = login("customer"), login("waiter")
+    manager, admin = login("manager"), login("admin")
     results["login and identity"] = (
         client.get("/api/v1/auth/me", headers=customer).json()["data"]["role"] == "customer"
     )
@@ -81,14 +82,25 @@ def audit(client, factory, password):
         for row in client.get("/api/v1/staff/reservations", headers=waiter).json()["data"]
     )
     summary = "/api/v1/analytics/summary"
-    if summary not in paths:
-        summary = "/api/v1/analytics/analytics/summary"
+    for role, headers, status, code in (
+        ("anonymous", {}, 401, 30001),
+        ("customer", customer, 403, 30003),
+        ("waiter", waiter, 403, 30003),
+        ("manager", manager, 200, 0),
+        ("admin", admin, 200, 0),
+    ):
+        response = client.get(summary, headers=headers)
+        results[f"analytics {role} HTTP {status} code {code}"] = (
+            response.status_code == status and response.json().get("code") == code
+        )
 
     def sales_summary():
-        response = client.get(summary, headers=waiter)
+        response = client.get(summary, headers=manager)
         response.raise_for_status()
         body = response.json()
-        return body.get("data", body)
+        if response.status_code != 200 or body.get("code") != 0:
+            raise AssertionError("Expected manager analytics HTTP 200 with business code 0")
+        return body["data"]
 
     before = sales_summary()
     order = client.post(
@@ -141,7 +153,7 @@ def audit(client, factory, password):
         "staff/reservations": ("/api/v1/staff/reservations", waiter),
         "staff/orders": ("/api/v1/staff/orders", waiter),
         "ranking": ("/api/v1/reviews/dishes/ranking", {}),
-        "analytics": (summary, waiter),
+        "analytics": (summary, manager),
     }
     for size in (1, 100):
         if size > 1:
@@ -201,7 +213,7 @@ def main():
         session.add(
             MembershipTier(name="BRONZE", min_qualifying_spend=0, discount_rate=0, is_active=True)
         )
-        for index, role in enumerate(("customer", "waiter"), 1):
+        for index, role in enumerate(("customer", "waiter", "manager", "admin"), 1):
             session.add(
                 User(
                     id=index,

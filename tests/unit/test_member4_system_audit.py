@@ -18,6 +18,7 @@ def test_member4_contract_and_system_regressions():
         timeout=120,
     )
     current = json.loads(completed.stdout)["checks"]
+    assert current["analytics reflects completed sale"], "Expected one more order and 50 in revenue"
     assert set(baseline) <= set(current), "An existing contract or business probe was removed"
     regressions = [
         name for name, passed in current.items() if not passed and baseline.get(name, True)
