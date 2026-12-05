@@ -6,6 +6,7 @@ import pytest
 from src.application.analytics.service import (
     aggregate_demand_heatmap,
     aggregate_no_show_rate,
+    aggregate_reservations_by_zone,
     aggregate_revenue_orders,
     aggregate_table_turnover,
     resolve_date_range,
@@ -348,3 +349,86 @@ def test_no_show_rate_stays_unavailable_when_eligible_count_is_zero(
         "noshow_rate": None,
         "data_available": True,
     }
+
+
+def test_reservations_are_aggregated_by_zone_and_unassigned_is_kept() -> None:
+    reservations = [
+        {
+            "table_id": 1,
+            "status": "CONFIRMED",
+            "slot_date": date(2026, 12, 1),
+            "slot_start": time(18),
+        },
+        {
+            "table_id": 1,
+            "status": "NO_SHOW",
+            "slot_date": date(2026, 12, 1),
+            "slot_start": time(19),
+        },
+        {
+            "table_id": 2,
+            "status": "COMPLETED",
+            "slot_date": date(2026, 12, 2),
+            "slot_start": time(12),
+        },
+        {"table_id": 3, "status": "HELD", "slot_date": date(2026, 12, 2), "slot_start": time(13)},
+        {
+            "table_id": 1,
+            "status": "CANCELLED",
+            "slot_date": date(2026, 12, 3),
+            "slot_start": time(13),
+        },
+    ]
+
+    result = aggregate_reservations_by_zone(
+        reservations,
+        {1: "Dining Area", 2: None},
+        date(2026, 12, 1),
+        date(2026, 12, 2),
+    )
+
+    assert result == [
+        {
+            "zone": "Dining Area",
+            "reservation_count": 2,
+            "status_counts": {"CONFIRMED": 1, "NO_SHOW": 1},
+        },
+        {
+            "zone": "UNASSIGNED",
+            "reservation_count": 2,
+            "status_counts": {"COMPLETED": 1, "HELD": 1},
+        },
+    ]
+
+
+def test_zone_aggregation_keeps_missing_table_and_blank_zone_unassigned() -> None:
+    reservations = [
+        {
+            "table_id": 99,
+            "status": "CONFIRMED",
+            "slot_date": date(2026, 12, 1),
+            "slot_start": time(18),
+        },
+        {
+            "table_id": 2,
+            "status": "CONFIRMED",
+            "slot_date": date(2026, 12, 1),
+            "slot_start": time(19),
+        },
+        {"status": "CONFIRMED", "slot_date": date(2026, 12, 1), "slot_start": time(20)},
+    ]
+
+    result = aggregate_reservations_by_zone(
+        reservations,
+        {2: "  "},
+        date(2026, 12, 1),
+        date(2026, 12, 1),
+    )
+
+    assert result == [
+        {
+            "zone": "UNASSIGNED",
+            "reservation_count": 3,
+            "status_counts": {"CONFIRMED": 3},
+        }
+    ]

@@ -68,6 +68,46 @@ def _reservation_slot(row: dict[str, Any]) -> datetime | None:
     return None
 
 
+def aggregate_reservations_by_zone(
+    reservations: list[dict[str, Any]],
+    table_zones: dict[int, str | None],
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Count reservations by dining-table zone for an inclusive date range.
+
+    ``table_zones`` is supplied by the dining-table adapter. Reservations
+    whose table has no known zone (including a blank zone) are grouped under
+    ``UNASSIGNED`` so they are not silently dropped.
+    """
+    grouped: dict[str, dict[str, Any]] = {}
+
+    for row in reservations:
+        slot = _reservation_slot(row)
+        if slot is None or not start_date <= slot.date() <= end_date:
+            continue
+
+        table_id = row.get("table_id")
+        zone = table_zones.get(table_id) if isinstance(table_id, int) else None
+        zone_name = str(zone).strip() if zone is not None else ""
+        zone_key = zone_name or "UNASSIGNED"
+
+        if zone_key not in grouped:
+            grouped[zone_key] = {
+                "zone": zone_key,
+                "reservation_count": 0,
+                "status_counts": {},
+            }
+
+        group = grouped[zone_key]
+        group["reservation_count"] += 1
+        status = _status_value(row.get("status", "UNKNOWN"))
+        status_counts = group["status_counts"]
+        status_counts[status] = status_counts.get(status, 0) + 1
+
+    return [grouped[key] for key in sorted(grouped)]
+
+
 def _list_orders_read_only(db: Session) -> list[dict[str, Any]]:
     """Read order data through M5's service; do not access M5 tables here."""
     ordering = OrderingService(db)
