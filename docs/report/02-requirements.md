@@ -1,7 +1,7 @@
 <!--
   AUTHOR: M10 (RONG CONG)   SUPPORT: M1
   TARGET: 5–6 pages         DUE: 16 Nov 2026
-  STATUS: draft v1 (23 Nov 2026)
+  STATUS: revised draft (5 Dec 2026)
   SOURCES: submitted proposal; docs/requirements/REQUIREMENTS.md §§4–7;
            docs/design/OWASP_TOP10_HARDENING.md; group handbook §§4–5
 -->
@@ -216,9 +216,9 @@ point to inspectable artefacts. A partial result is marked where applicable.
 
 | Objective | Requirements | Evidence and remaining acceptance | Owner |
 |---|---|---|---|
-| (a) Customer reservation and ordering | FR-RES-01/02/04/05, FR-ORD-01/02/03 | `test_reservation_repository.py` and `test_ordering_api.py` provide module-level cases. Seven-state booking and slot availability are in M2's PR #34. Table catalogue attributes and the customer order ownership flow need further verification. | M2, M5 |
+| (a) Customer reservation and ordering | FR-RES-01/02/04/05, FR-ORD-01/02/03 | `test_reservation_repository.py` and `test_ordering_api.py` provide module-level cases. PR #47 integrated seven-state booking. PR #54 connected the customer booking UI and requires authenticated ownership for order access. The Member10 acceptance exercises ordering with a confirmed reservation. The table catalogue remains a separate acceptance item. | M2, M5 |
 | (b) Staff backend | FR-RES-06, FR-ORD-04 | `test_staff_api.py` and `test_membership_authorization.py` cover role boundaries and staff route behaviour. Main contains the staff-to-order-service wiring. | M3, M5 |
-| (c) Membership, loyalty and reviews | FR-MEM-01–06, FR-REV-01–05 | `test_membership_api.py`, `test_membership_authorization.py`, `test_membership_schema.py`, `test_review_schema.py` and `test_review_submission.py`. PR #40 restored MySQL authentication cases, and PRs #42 and #45 shipped loyalty and the staff completion-to-points flow. Completed-order review eligibility remains a separate check. | M10, M4, M9 |
+| (c) Membership, loyalty and reviews | FR-MEM-01–06, FR-REV-01–05 | `test_membership_api.py`, `test_membership_authorization.py` and `test_membership_schema.py` cover authentication and permissions. PR #40 restored MySQL authentication cases. The [Member10 acceptance](../testing/MEMBERSHIP_MEMBER10_DEC_ACCEPTANCE.md) verifies the booking-to-points flow and tier boundaries. `test_review_schema.py` and `test_review_submission.py` provide separate review evidence. | M10, M4, M9 |
 | (d) Database concurrency and testing | FR-RES-03, NFR-01/02 | `test_migration_completeness.py`, CI coverage and `tests/concurrency/test_concurrent_booking.py`. The production-dialect booking race at the required scale remains open. | M8, M4, M7 |
 | (e) Analytics and recommendations | FR-ANA-01–05, NFR-09 | The manager dashboard and analytics service exist in main. The manager access boundary, seed-backed aggregation and offline Precision@K/MAE results remain to be demonstrated. | M6 |
 | (f) Engineering quality | FR-XX-01–04, NFR-02–08 | CI workflow, audit and API contract tests, model/migration checks, OpenAPI snapshot, user manual and engineering controls in Chapter 11. | M1 and module owners |
@@ -230,8 +230,9 @@ The team fixed a 30-minute slot grid, moderation before publication and an
 append-only points ledger. M2's seven-state reservation change replaces a single
 timestamp with a date and slot start and distinguishes a temporary hold from a
 confirmed booking. The purpose is to make expiry, conflict checking and no-show
-reporting testable. The pull request for that implementation is separate from the
-main baseline and the permissions tests must follow the accepted contract.
+reporting testable. PR #47 brought the seven-state flow and the uppercase API
+contract into main. The customer permission test checks that only the owner can
+cancel a booking and that the response reports `CANCELLED`.
 
 The team kept the four actor roles and clarified how they are provisioned. A public
 registration creates a customer, while an administrator controls staff accounts.
