@@ -1,7 +1,7 @@
 <!--
   AUTHOR: M10 (RONG CONG)   SUPPORT: M4
   TARGET: 4 pages           DUE: 27 Nov 2026
-  STATUS: revised draft (1 Dec 2026) — authentication, loyalty and order-completion integration
+  STATUS: revised draft (5 Dec 2026) — authentication, loyalty and booked-order verification
   SOURCES: docs/design/MEMBERSHIP_MEMBER10.md, docs/api/MEMBERSHIP_AUTH.md,
            docs/requirements/REQUIREMENTS.md §§4.3, 6, PR #10 and M4's loyalty handoff
 -->
@@ -11,11 +11,13 @@
 Objective (c) connects a customer's account to the services that use that identity.
 Member10 implements authentication, role enforcement and auditing of account
 changes. Member4 owns the loyalty ledger, tiers, coupons and their business audits.
-Authentication merged in PR #10 (`44f3ae4`). Main at `38b41aa` includes the loyalty
-service and API from PR #42 and the verified order-to-points flow from PR #45.
+Authentication merged in PR #10 (`44f3ae4`). Main at `3de1a77` includes the loyalty
+service and API from PR #42, the order-to-points flow from PR #45 and authenticated
+customer ordering with reservation linkage from PR #54.
 [Authentication](https://github.com/Isss10/bmis-group4-restaurant-system/pull/10) ·
 [Loyalty integration](https://github.com/Isss10/bmis-group4-restaurant-system/pull/42) ·
-[Order completion](https://github.com/Isss10/bmis-group4-restaurant-system/pull/45)
+[Order completion](https://github.com/Isss10/bmis-group4-restaurant-system/pull/45) ·
+[Customer booking and ordering](https://github.com/Isss10/bmis-group4-restaurant-system/pull/54)
 
 ## 8.1 Registration and authentication (FR-MEM-01)
 
@@ -110,12 +112,13 @@ implemented behaviour and keeps the expiry policy decision open for team review.
 [Requirements §6.1](../requirements/REQUIREMENTS.md)
 
 PR #45 connects this ledger to the ordering workflow. The customer order endpoint
-can associate an authenticated customer with the order using the subject of their
-verified session. Staff advance the order through its allowed states. When an order
+requires a valid customer session and saves the verified account ID. When the
+request includes a reservation, the service checks that it belongs to the customer
+and is active. Staff advance the order through its allowed states. When an order
 with a member ID reaches `COMPLETED`, the ordering service passes the stored order
 ID, member ID, order total and staff audit context to the loyalty service. Order
 status, the loyalty event and its audit entry for a positive points award share the
-same transaction. Guest orders have no member ID and do not award member points.
+same transaction. Legacy orders with no member ID do not award points.
 A customer can see their updated balance and earning history through the membership
 summary and ledger endpoints. [Loyalty API](../../LOYALTY_API.md)
 
@@ -184,9 +187,10 @@ order test for the loyalty award, and PR #42 supplies loyalty API, service and
 MySQL test cases. [PR #40 CI run](https://github.com/Isss10/bmis-group4-restaurant-system/actions/runs/45206811771) ·
 [Staff order test](../../tests/unit/test_staff_api.py) ·
 [Loyalty MySQL tests](../../tests/integration/test_loyalty_mysql.py)
-The December acceptance adds a route-level check from customer login and order
-placement through staff completion and an updated membership ledger. It also
-checks the three tier transitions at their thresholds and one cent below.
+The December acceptance covers customer login, confirmation of a reservation,
+ordering against that reservation, staff completion and the updated membership
+ledger. It also checks the three tier transitions at their thresholds and one cent
+below.
 [Member10 December acceptance](../testing/MEMBERSHIP_MEMBER10_DEC_ACCEPTANCE.md)
 The frontend workflow runs type checking, session handling tests and a production
 build. The seven-state reservation handoff updates the booking fixture and
