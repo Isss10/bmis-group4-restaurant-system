@@ -1,4 +1,4 @@
-"""Independent check for two customers requesting the same slot on MySQL."""
+"""Independent check for 50 customers requesting the same slot on MySQL."""
 
 import json
 import os
@@ -39,7 +39,7 @@ def test_single_winner_for_a_shared_slot():
                 env=env,
                 stdout=subprocess.PIPE,
                 text=True,
-                timeout=60,
+                timeout=180,
                 check=True,
             )
         finally:
@@ -48,9 +48,8 @@ def test_single_winner_for_a_shared_slot():
     finally:
         admin.dispose()
     result = json.loads(completed.stdout)
-    if (
-        sorted(result["http_and_business_codes"]) == [[200, 0], [200, 0]]
-        and result["persisted_rows"] == 2
-    ):
-        pytest.xfail(f"M4-RES-01: both bookings committed: {result}")
-    assert result["one_winner"], result
+    assert len(result["rounds"]) == 10
+    assert len({row["date"] for row in result["rounds"]}) == 10
+    for row in result["rounds"]:
+        assert (row["wins"], row["conflicts"], row["active"]) == (1, 49, 1), row
+        assert not row["unexpected"], row

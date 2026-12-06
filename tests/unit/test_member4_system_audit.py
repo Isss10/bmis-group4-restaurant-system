@@ -23,3 +23,8 @@ def test_member4_contract_and_system_regressions():
         name for name, passed in current.items() if not passed and baseline.get(name, True)
     ]
     assert not regressions, regressions
+
+    # Keep December improvements even when a feature branch supplies its own baseline.
+    december = json.loads((root / "docs/testing/member4/2026-12-06-api.json").read_text())["checks"]
+    lost = [key for key, passed in december.items() if passed and not current.get(key)]
+    assert not lost, lost
