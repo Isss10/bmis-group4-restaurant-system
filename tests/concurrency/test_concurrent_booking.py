@@ -41,6 +41,7 @@ def mysql_schema():
         Base.metadata.drop_all(engine)
         reset_engine()
 
+
 # ---- Tunables -------------------------------------------------------------
 N_WORKERS = 10  # how many customers race for the same slot
 REPEATS = 5  # re-run the whole race R times: a flaky race still fails
