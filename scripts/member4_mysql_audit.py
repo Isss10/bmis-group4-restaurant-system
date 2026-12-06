@@ -1,4 +1,4 @@
-"""Independent two-client booking check on a fresh, disposable CI MySQL database."""
+"""NFR-01 booking contention check on a fresh, disposable CI MySQL database."""
 
 import json
 import os
@@ -31,7 +31,8 @@ def main():
         raise SystemExit("Requires a dedicated local audit or CI test database")
     factory = get_session_factory()
     password = secrets.token_urlsafe(24)
-    emails = [f"booking-{secrets.token_hex(5)}@example.com" for _ in range(2)]
+    password_hash = hash_password(password)
+    emails = [f"booking-{secrets.token_hex(5)}@example.com" for _ in range(50)]
     with factory.begin() as session:
         for email in emails:
             session.add(
@@ -41,15 +42,15 @@ def main():
                     role="customer",
                     auth_version=1,
                     is_active=True,
-                    password_hash=hash_password(password),
+                    password_hash=password_hash,
                 )
             )
-    app = create_app(get_settings())
-    # M2's 7-state contract (PR #47): discrete slot instead of reservation_time.
-    slot_date = (datetime.now(UTC) + timedelta(days=1)).date()
+    # The isolated fixture models distinct customers behind TestClient's one IP.
+    app = create_app(get_settings().model_copy(update={"rate_limit_enabled": False}))
+    rounds = []
+    first_date = datetime.now(UTC).date() + timedelta(days=1)
     slot_start = time(19, 30)
-    slot = {"table_id": 1, "slot_date": slot_date.isoformat(), "slot_start": "19:30:00"}
-    gate = Barrier(2)
+    gate = Barrier(len(emails))
     with TestClient(app) as client:
         tokens = []
         for email in emails:
@@ -61,35 +62,49 @@ def main():
             res.raise_for_status()
             tokens.append(res.json()["data"]["access_token"])
 
-        def book(token):
-            gate.wait(timeout=10)
+        def book(token, slot):
+            gate.wait(timeout=30)
             response = client.post(
                 "/api/v1/reservations", json=slot, headers={"Authorization": f"Bearer {token}"}
             )
             return [response.status_code, response.json()["code"]]
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            replies = list(pool.map(book, tokens))
-        with factory() as session:
-            rows = session.scalar(
-                select(func.count())
-                .select_from(Reservation)
-                .where(
-                    Reservation.table_id == 1,
-                    Reservation.slot_date == slot_date,
-                    Reservation.slot_start == slot_start,
+        with ThreadPoolExecutor(max_workers=len(tokens)) as pool:
+            for index in range(10):
+                slot_date = first_date + timedelta(days=index)
+                slot = {
+                    "table_id": 1,
+                    "slot_date": slot_date.isoformat(),
+                    "slot_start": slot_start.isoformat(),
+                    "party_size": 2,
+                }
+                futures = [pool.submit(book, token, slot) for token in tokens]
+                replies = [future.result() for future in futures]
+                with factory() as session:
+                    rows = session.scalar(
+                        select(func.count())
+                        .select_from(Reservation)
+                        .where(
+                            Reservation.table_id == slot["table_id"],
+                            Reservation.slot_date == slot_date,
+                            Reservation.slot_start == slot_start,
+                            Reservation.active_slot_key.is_not(None),
+                        )
+                    )
+                rounds.append(
+                    {
+                        "date": slot_date.isoformat(),
+                        "wins": sum(status in (200, 201) and code == 0 for status, code in replies),
+                        "conflicts": replies.count([409, 20001]),
+                        "active": rows,
+                        "unexpected": [
+                            pair
+                            for pair in replies
+                            if pair not in ([200, 0], [201, 0], [409, 20001])
+                        ],
+                    }
                 )
-            )
-    wins = sum(status in (200, 201) and code == 0 for status, code in replies)
-    print(
-        json.dumps(
-            {
-                "http_and_business_codes": replies,
-                "persisted_rows": rows,
-                "one_winner": wins == 1 and [409, 20001] in replies and rows == 1,
-            }
-        )
-    )
+    print(json.dumps({"rounds": rounds}))
 
 
 if __name__ == "__main__":
