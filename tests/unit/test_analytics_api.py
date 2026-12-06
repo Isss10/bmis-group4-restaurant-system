@@ -54,7 +54,7 @@ def mock_analytics_services(monkeypatch: pytest.MonkeyPatch) -> None:
             "total_revenue": 0.0,
             "total_orders": 0,
             "avg_turnover": None,
-            "noshow_rate": 0.0,
+            "noshow_rate": None,
             "availability": {
                 "revenue": True,
                 "orders": True,
@@ -128,7 +128,7 @@ def test_analytics_endpoints_allow_manager_and_admin(
             "total_revenue": 0.0,
             "total_orders": 0,
             "avg_turnover": None,
-            "noshow_rate": 0.0,
+            "noshow_rate": None,
             "availability": {
                 "revenue": True,
                 "orders": True,

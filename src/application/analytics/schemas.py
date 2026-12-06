@@ -20,6 +20,9 @@ class DashboardStats(BaseModel):
         default=None, ge=0, description="Total revenue for the selected period"
     )
     total_orders: int | None = Field(default=None, ge=0, description="Number of completed orders")
+    total_reservations: int | None = Field(
+        default=None, ge=0, description="All reservations in the selected period"
+    )
     avg_turnover: float | None = Field(
         default=None, ge=0, description="Average table turnover rate"
     )
