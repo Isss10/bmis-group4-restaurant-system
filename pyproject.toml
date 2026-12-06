@@ -107,6 +107,7 @@ filterwarnings = [
   "error",
   "ignore::DeprecationWarning:passlib.*",
   "ignore:.*iscoroutinefunction.*:DeprecationWarning",
+  "ignore:The opentelemetry\\._logs module is deprecated:DeprecationWarning",
 ]
 
 # ---------------------------------------------------------------------------
