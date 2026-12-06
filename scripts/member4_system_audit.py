@@ -35,8 +35,16 @@ CONTRACT = {
     "orders": "GET:menu GET:menu/{id} POST: GET:{id} PATCH:{id}/status",
     "staff": "GET:reservations PATCH:reservations/{id} GET:orders PATCH:orders/{id}",
     "reviews": "GET: GET:moderation PATCH:{id}/moderation",
-    "analytics": "GET:summary GET:revenue GET:table-turnover GET:demand-heatmap GET:no-show-rate GET:recommendations",
-    "membership": "GET:me GET:points POST:points/redeem GET:tiers POST:tiers GET:coupons POST:coupons POST:coupons/issue POST:coupons/quote POST:coupons/redeem POST:admin/points/adjust POST:admin/points/expire POST:events/orders/{id}/completed",
+    "analytics": (
+        "GET:summary GET:revenue GET:table-turnover GET:demand-heatmap "
+        "GET:no-show-rate GET:recommendations"
+    ),
+    "membership": (
+        "GET:me GET:points POST:points/redeem GET:tiers POST:tiers GET:coupons "
+        "POST:coupons POST:coupons/issue POST:coupons/quote POST:coupons/redeem "
+        "POST:admin/points/adjust POST:admin/points/expire "
+        "POST:events/orders/{id}/completed"
+    ),
 }
 
 

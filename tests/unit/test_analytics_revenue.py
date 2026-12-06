@@ -11,6 +11,7 @@ from src.application.analytics.service import (
     aggregate_table_turnover,
     resolve_date_range,
 )
+from src.application.reservation.models import ReservationStatus
 
 
 def test_revenue_aggregates_only_completed_orders_and_includes_boundaries() -> None:
@@ -147,12 +148,18 @@ def test_summary_combines_daily_metrics_and_availability(monkeypatch: pytest.Mon
     monkeypatch.setattr(service, "get_revenue", fake_revenue)
     monkeypatch.setattr(service, "get_table_turnover", fake_turnover)
     monkeypatch.setattr(service, "get_noshow_rate", fake_no_show)
+    monkeypatch.setattr(
+        service,
+        "_get_reservation_stats",
+        lambda start_date, end_date: {"total": 12},
+    )
 
     result = service.get_summary(None, start, end)
 
     assert result == {
         "total_revenue": 14.25,
         "total_orders": 3,
+        "total_reservations": 12,
         "avg_turnover": 0.625,
         "noshow_rate": 0.25,
         "availability": {
@@ -431,4 +438,50 @@ def test_zone_aggregation_keeps_missing_table_and_blank_zone_unassigned() -> Non
             "reservation_count": 3,
             "status_counts": {"CONFIRMED": 3},
         }
+    ]
+
+
+def test_empty_analytics_data_returns_zero_series_or_unavailable_rate() -> None:
+    start = date(2026, 12, 1)
+    end = date(2026, 12, 2)
+
+    assert aggregate_revenue_orders([], start, end) == [
+        {"date": start, "revenue": 0.0, "order_count": 0},
+        {"date": end, "revenue": 0.0, "order_count": 0},
+    ]
+    assert aggregate_table_turnover([], start, end, table_count=10) == [
+        {"date": start, "turnover": 0.0, "seatings": 0},
+        {"date": end, "turnover": 0.0, "seatings": 0},
+    ]
+    assert aggregate_demand_heatmap([], start, end) == []
+    assert aggregate_no_show_rate([], start, end) == {
+        "total_reservations": 0,
+        "noshow_count": 0,
+        "noshow_rate": None,
+        "data_available": hasattr(ReservationStatus, "NO_SHOW")
+        and hasattr(ReservationStatus, "COMPLETED"),
+    }
+
+
+def test_revenue_ignores_non_finite_decimal_amounts() -> None:
+    orders = [
+        {"status": "COMPLETED", "total_price": "NaN", "created_at": datetime(2026, 12, 1)},
+        {"status": "COMPLETED", "total_price": "Infinity", "created_at": datetime(2026, 12, 1)},
+        {"status": "COMPLETED", "total_price": "-Infinity", "created_at": datetime(2026, 12, 1)},
+    ]
+
+    assert aggregate_revenue_orders(orders, date(2026, 12, 1), date(2026, 12, 1)) == [
+        {"date": date(2026, 12, 1), "revenue": 0.0, "order_count": 0}
+    ]
+
+
+def test_heatmap_skips_malformed_slot_values_without_failing() -> None:
+    reservations = [
+        {"status": "CONFIRMED", "slot_date": "not-a-date", "slot_start": "19:00"},
+        {"status": "CONFIRMED", "slot_date": "2026-12-01", "slot_start": "not-a-time"},
+        {"status": "CONFIRMED", "slot_date": "2026-12-01", "slot_start": "19:30"},
+    ]
+
+    assert aggregate_demand_heatmap(reservations, date(2026, 12, 1), date(2026, 12, 1)) == [
+        {"weekday": 2, "hour": 19, "demand": 1}
     ]

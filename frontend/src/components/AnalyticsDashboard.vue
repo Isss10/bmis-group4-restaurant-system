@@ -27,7 +27,7 @@
     </div>
 
     <el-row :gutter="20" class="metrics-row">
-      <el-col :span="6">
+      <el-col :xs="24" :sm="12" :md="4">
         <el-card shadow="hover" class="metric-card">
           <div class="metric-title">Total Revenue</div>
           <div class="metric-value">
@@ -35,7 +35,7 @@
           </div>
         </el-card>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="24" :sm="12" :md="4">
         <el-card shadow="hover" class="metric-card">
           <div class="metric-title">Completed Orders</div>
           <div class="metric-value">
@@ -43,7 +43,15 @@
           </div>
         </el-card>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="24" :sm="12" :md="4">
+        <el-card shadow="hover" class="metric-card">
+          <div class="metric-title">Total Reservations</div>
+          <div class="metric-value">
+            {{ overview.total_reservations == null ? '--' : overview.total_reservations.toLocaleString() }}
+          </div>
+        </el-card>
+      </el-col>
+      <el-col :xs="24" :sm="12" :md="4">
         <el-card shadow="hover" class="metric-card">
           <div class="metric-title">Avg Turnover</div>
           <div class="metric-value">
@@ -54,7 +62,7 @@
           </div>
         </el-card>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="24" :sm="12" :md="4">
         <el-card shadow="hover" class="metric-card">
           <div class="metric-title">No-show Rate</div>
           <div class="metric-value">
@@ -73,10 +81,10 @@
     </el-row>
 
     <el-row :gutter="20" class="charts-row">
-      <el-col :span="12">
+      <el-col :xs="24" :md="12">
         <div ref="revenueChart" class="chart-container"></div>
       </el-col>
-      <el-col :span="12">
+      <el-col :xs="24" :md="12">
         <div ref="turnoverChart" class="chart-container"></div>
       </el-col>
     </el-row>
@@ -91,8 +99,29 @@
 
 <script setup>
 import { ref, onMounted, onBeforeUnmount } from 'vue'
-import * as echarts from 'echarts'
+import * as echarts from 'echarts/core'
+import { BarChart, HeatmapChart, LineChart } from 'echarts/charts'
+import {
+  GraphicComponent,
+  GridComponent,
+  TitleComponent,
+  TooltipComponent,
+  VisualMapComponent,
+} from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
 import axios from 'axios'
+
+echarts.use([
+  BarChart,
+  CanvasRenderer,
+  GraphicComponent,
+  GridComponent,
+  HeatmapChart,
+  LineChart,
+  TitleComponent,
+  TooltipComponent,
+  VisualMapComponent,
+])
 
 const overview = ref({})
 const dateRange = ref(null)
@@ -151,6 +180,10 @@ const fetchDashboardData = async () => {
     renderHeatmapChart(heatmapRes.data.data || [])
   } catch (error) {
     if (requestId === activeRequestId) {
+      overview.value = {}
+      renderRevenueChart([])
+      renderTurnoverChart([])
+      renderHeatmapChart([])
       errorMessage.value = 'Unable to load dashboard data. Check your connection and manager access, then retry.'
       console.error('Dashboard data fetch failed:', error)
     }
@@ -174,9 +207,25 @@ const renderRevenueChart = (data) => {
   createChart(revenueChart.value, {
     title: { text: 'Revenue Trend', left: 'center' },
     tooltip: { trigger: 'axis' },
-    grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
+    grid: { left: '14%', right: '4%', bottom: '3%', containLabel: true },
     xAxis: { type: 'category', data: data.map(item => item.date) },
-    yAxis: { type: 'value', name: 'Revenue' },
+    yAxis: {
+      type: 'value',
+      name: 'Revenue',
+      nameLocation: 'middle',
+      nameGap: 42,
+      nameRotate: 90,
+    },
+    graphic: data.length ? [] : [{
+      type: 'text',
+      left: 'center',
+      top: 'middle',
+      style: {
+        text: 'No revenue recorded for this period',
+        fill: '#94a3b8',
+        fontSize: 14
+      }
+    }],
     series: [{
       name: 'Revenue',
       data: data.map(item => item.revenue),
@@ -192,9 +241,15 @@ const renderTurnoverChart = (data) => {
   createChart(turnoverChart.value, {
     title: { text: 'Table Turnover Rate', left: 'center' },
     tooltip: { trigger: 'axis' },
-    grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
+    grid: { left: '14%', right: '4%', bottom: '3%', containLabel: true },
     xAxis: { type: 'category', data: data.map(item => item.date) },
-    yAxis: { type: 'value', name: 'Seatings / Table' },
+    yAxis: {
+      type: 'value',
+      name: 'Seatings / Table',
+      nameLocation: 'middle',
+      nameGap: 42,
+      nameRotate: 90,
+    },
     graphic: data.length ? [] : [{
       type: 'text',
       left: 'center',

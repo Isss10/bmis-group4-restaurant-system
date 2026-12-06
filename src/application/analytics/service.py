@@ -335,10 +335,12 @@ def get_summary(
     revenue_rows = get_revenue(db, resolved_start, resolved_end)
     turnover_rows = get_table_turnover(db, resolved_start, resolved_end)
     no_show = get_noshow_rate(db, resolved_start, resolved_end)
+    reservation_stats = _get_reservation_stats(resolved_start, resolved_end)
 
     return {
         "total_revenue": round(sum(row["revenue"] for row in revenue_rows), 2),
         "total_orders": sum(row["order_count"] for row in revenue_rows),
+        "total_reservations": int(reservation_stats["total"]),
         "avg_turnover": (
             round(
                 sum(row["turnover"] for row in turnover_rows) / len(turnover_rows),
