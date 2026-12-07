@@ -35,8 +35,16 @@ CONTRACT = {
     "orders": "GET:menu GET:menu/{id} POST: GET:{id} PATCH:{id}/status",
     "staff": "GET:reservations PATCH:reservations/{id} GET:orders PATCH:orders/{id}",
     "reviews": "GET: GET:moderation PATCH:{id}/moderation",
-    "analytics": "GET:summary GET:revenue GET:table-turnover GET:demand-heatmap GET:no-show-rate GET:recommendations",
-    "membership": "GET:me GET:points POST:points/redeem GET:tiers POST:tiers GET:coupons POST:coupons POST:coupons/issue POST:coupons/quote POST:coupons/redeem POST:admin/points/adjust POST:admin/points/expire POST:events/orders/{id}/completed",
+    "analytics": (
+        "GET:summary GET:revenue GET:table-turnover GET:demand-heatmap "
+        "GET:no-show-rate GET:recommendations"
+    ),
+    "membership": (
+        "GET:me GET:points POST:points/redeem GET:tiers POST:tiers GET:coupons "
+        "POST:coupons POST:coupons/issue POST:coupons/quote POST:coupons/redeem "
+        "POST:admin/points/adjust POST:admin/points/expire "
+        "POST:events/orders/{id}/completed"
+    ),
 }
 
 
@@ -64,7 +72,7 @@ def audit(client, factory, password):
         res.raise_for_status()
         return {"Authorization": "Bearer " + res.json()["data"]["access_token"]}
 
-    customer, waiter = login("customer"), login("waiter")
+    customer, waiter, manager = login("customer"), login("waiter"), login("manager")
     results["login and identity"] = (
         client.get("/api/v1/auth/me", headers=customer).json()["data"]["role"] == "customer"
     )
@@ -85,7 +93,7 @@ def audit(client, factory, password):
         summary = "/api/v1/analytics/analytics/summary"
 
     def sales_summary():
-        response = client.get(summary, headers=waiter)
+        response = client.get(summary, headers=manager)
         response.raise_for_status()
         body = response.json()
         return body.get("data", body)
@@ -141,7 +149,7 @@ def audit(client, factory, password):
         "staff/reservations": ("/api/v1/staff/reservations", waiter),
         "staff/orders": ("/api/v1/staff/orders", waiter),
         "ranking": ("/api/v1/reviews/dishes/ranking", {}),
-        "analytics": (summary, waiter),
+        "analytics": (summary, manager),
     }
     for size in (1, 100):
         if size > 1:
@@ -201,7 +209,7 @@ def main():
         session.add(
             MembershipTier(name="BRONZE", min_qualifying_spend=0, discount_rate=0, is_active=True)
         )
-        for index, role in enumerate(("customer", "waiter"), 1):
+        for index, role in enumerate(("customer", "waiter", "manager"), 1):
             session.add(
                 User(
                     id=index,

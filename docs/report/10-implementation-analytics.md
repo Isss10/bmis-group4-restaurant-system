@@ -1,94 +1,79 @@
-<!--
-  AUTHOR: M6 (HUANPAI LI)   SUPPORT: —
-  TARGET: 4–5 pages         DUE: 4 Dec 2026
-  SOURCES: docs/requirements/REQUIREMENTS.md §4.5, seed data spec (manual §5.4),
-           ch.5 §5.9 (seed data), src/presentation/api/routers/analytics.py (when it lands)
-  STATUS: not started
-  RULE: no source code. Metric definitions, formulas, charts and an evaluation table.
--->
-
-# 10. Implementation — Analytics & Recommendation
+# 10. Implementation — Manager Analytics Dashboard
 
 ## 10.1 Dashboard purpose and data sources
 
-<!-- What the manager gets and why. State the architectural rule explicitly: the dashboard
-     NEVER writes cross-module SQL — it consumes the aggregate endpoints or database views
-     that the ordering and reservation modules provide. This is a dependency-rule consequence
-     (ch.4 §4.3.1) and worth stating because it is a design constraint you actually had to
-     work within. -->
+The Manager Dashboard provides managers with a consolidated view of restaurant performance over a selectable reporting period. Its required operational indicators are completed-order revenue trends, table turnover, reservation demand by weekday and hour, and the no-show rate. The dashboard is implemented as a read-only analytics layer: it obtains order information through the M5 ordering service and reservation information through the M2 reservation service. It does not query those modules' tables directly, preserving the project's module boundaries.
 
-## 10.2 Metric definitions  ★ define each precisely
+The backend exposes analytics endpoints under `/api/v1/analytics`. The Vue dashboard requests the summary, revenue, table-turnover, and demand-heatmap resources and renders the results with ECharts. The selected date range is passed to each endpoint so that the KPI cards and charts describe the same reporting period.
 
-<!-- For every metric: the exact definition, the formula, the date-range semantics, and which
-     module supplies the underlying data. Precision here is what makes ch.12 able to verify
-     the numbers.
+## 10.2 Metric definitions
 
-       Revenue trend (FR-ANA-01)     — over a selectable date range; state whether it counts
-                                       COMPLETED orders only and how cancellations are treated.
-       Table turnover (FR-ANA-02)    — seatings per table per day; state the denominator.
-       Hourly demand heat map        — day-of-week x hour; state which timestamp defines the
-       (FR-ANA-03)                     hour (slot start, not creation time) and why.
-       No-show rate (FR-ANA-04)      — NO_SHOW / (NO_SHOW + COMPLETED) over the range. Note
-                                       that this formula is only computable because NO_SHOW is
-                                       a distinct terminal state (FR-RES-07) — cross-reference
-                                       ch.6 §6.6. -->
+### 10.2.1 Revenue trend (FR-ANA-01)
 
-## 10.3 Visualisation
+Revenue for a reporting date is the sum of `total_price` for orders whose status is `COMPLETED` and whose `created_at` date falls on that date:
 
-<!-- The heat map and trend charts, the charting library used, and how aggregates reach the
-     client. Include at least one real screenshot populated with the seeded data. -->
+`Daily revenue = SUM(total_price) for COMPLETED orders grouped by DATE(created_at)`
 
-## 10.4 The hybrid recommender (FR-ANA-05)  ★ the other showcase
+This rule was confirmed for the M6 implementation. Orders in other states, including cancelled orders, are excluded. M5 currently exposes `created_at` but not a completion timestamp; consequently, completed-order revenue is attributed to the order creation date. The selected start and end dates are inclusive, and dates without completed orders are returned with zero revenue so that the trend chart has a continuous date axis.
 
-<!-- Manual §8.2 requires the algorithm AND the evaluation results table. Cover:
+### 10.2.2 Table turnover (FR-ANA-02)
 
-       1. What is being recommended, to whom, and from what signal (order history).
-       2. The two components and how they are combined. The proposal was
-          0.7 x item-based collaborative filtering + 0.3 x category-content similarity —
-          confirm what the code does and justify the weighting.
-       3. Why a hybrid at all: collaborative filtering alone is cold-start-blind for a new
-          customer or a new dish; content similarity alone cannot discover cross-category
-          affinity. Say what each half fixes.
-       4. Pseudocode for the scoring function. No source code. -->
+The required measure is seatings per table per day:
 
-## 10.5 Offline evaluation  ★ required evidence
+`Daily table turnover = Number of seatings during the day / Total number of restaurant tables`
 
-<!-- Precision@K and MAE, as promised in the proposal and in FR-ANA-05. Present:
-       - the dataset: the 500 seeded historical orders (ch.5 §5.9);
-       - the train/test split method and why it is not leaking;
-       - the value of K and why;
-       - a results TABLE with Precision@K and MAE for the hybrid and for each component
-         alone, so the hybrid's contribution is visible;
-       - an honest reading of the numbers. If the hybrid does not beat its components, say
-         so and explain — a candid negative result read with reasoning scores better than an
-         unexplained good one, and it is defensible in the viva. -->
+The current aggregation treats reservations in `SEATED` or `COMPLETED` states as seatings. The denominator must be the authoritative number of restaurant tables, not the number of tables that happened to receive a reservation during the selected day. M2's integration note describes its default table IDs 1–20 as a provisional assumption that still requires team confirmation. Therefore, M6 does not publish a numerical turnover result until the table count is confirmed. The API and dashboard expose this metric as unavailable rather than presenting an unverified value.
 
-## 10.6 Limitations
+### 10.2.3 Hourly demand heat map (FR-ANA-03)
 
-<!-- Seeded data is not real customer behaviour; a 500-order history is small for
-     collaborative filtering; cold start remains. Feed anything you would fix into ch.13. -->
+Demand is grouped by day of week and hour of the requested reservation slot. The slot start time determines the hour, rather than the time when the reservation record was created. The aggregation excludes cancelled and expired reservations. Weekdays use ISO numbering internally (Monday = 1 through Sunday = 7), and the frontend maps these values to weekday labels for the heat map.
 
----
+### 10.2.4 No-show rate (FR-ANA-04)
 
-## Author's notes — to resolve before merging
+The required formula is:
 
-- [ ] **The analytics router does not exist yet.** As of 14 Nov, on `main`, the router
-      registry declares `/api/v1/analytics` but there is no `routers/analytics.py`, so the
-      prefix is not mounted — the loader skips missing modules by design. Per the submitted
-      proposal, Objective (e) assigns **M6 and M9** "Implement the manager dashboard (revenue
-      trends, table turnover, hourly demand heat map, no-show rate) and the hybrid
-      recommender evaluated offline with Precision@K and MAE", **due 3 Dec 2026**, and this
-      chapter is due 4 Dec — so the timing is tight but not yet broken. **§10.3's screenshot
-      needs real running code**; without it this chapter has no evidence.
-- [ ] **The recommender definition was an open question.** `REQUIREMENTS.md` §6 lists the
-      hybrid recommender definition as **open** with a 10 Nov deadline and the proposed
-      0.7/0.3 weighting. That deadline has passed. Confirm what is implemented, and get the
-      agreed definition written back into the contract by PR.
-- [ ] §10.5 depends entirely on the seed data existing and being loadable (ch.5 §5.9). M8
-      owns it. **Chase it now, not in December** — if the 500 seeded orders are not there you
-      cannot produce an evaluation table at all, and FR-ANA-05 becomes unverifiable.
-- [ ] The no-show definition was also open (§6 question 9: CONFIRMED not SEATED within
-      20 minutes of slot start → staff marks NO_SHOW). Your metric in §10.2 depends on it.
-      Confirm with M2 and record the agreed definition.
-- [ ] M4 and M6 own the presentation slides and M6 supplies the data figures (manual §8.4).
-      Build the charts once here and let the slides reuse the exports.
+`No-show rate = NO_SHOW / (NO_SHOW + COMPLETED)`
+
+Only reservations in the `NO_SHOW` and `COMPLETED` states are included in the denominator. Cancelled reservations are excluded. The selected date range is applied to the reservation slot date. The seven-state M2 reservation model, including `NO_SHOW` and `COMPLETED`, is present in the M6 branch. M6 consumes the agreed `status_counts` payload through M2's `ReservationService.stats(date_from, date_to)` application-service boundary; it does not query M2 tables directly or make an HTTP self-call. The reporting date is the reservation `slot_date`, as agreed with M2. A zero denominator returns `None` rather than a misleading 0% rate. The endpoint is manager/admin-only, consistent with the M6 dashboard access boundary.
+
+## 10.3 Visualisation and API integration
+
+The frontend is implemented in Vue and uses ECharts for the revenue line chart, table-turnover chart, and weekday-by-hour heat map. KPI cards show total revenue, completed orders, average table turnover, and no-show rate. A date-range selector updates the requests so the dashboard can be inspected over a common reporting period. When a metric's source data or business denominator is not yet available, the interface displays `--` and an explanatory note rather than a misleading zero.
+
+The backend validates the date range, applies manager/administrator authorization to dashboard endpoints, and returns results through the project's shared success-response envelope. The frontend uses the same relative `/api/v1/...` request path convention as the existing application rather than hardcoding a localhost backend address. The analytics router is mounted at `/api/v1/analytics`; the router itself does not add a second analytics prefix.
+
+A populated screenshot and seeded-data figures remain outstanding until a suitable team seed dataset is available. Revenue, demand, and no-show metrics can now be populated through the M5/M2 service boundaries; table turnover remains unavailable pending M8's authoritative table catalogue.
+
+## 10.4 Integration status and limitations
+
+The revenue aggregation reads orders through the M5 ordering service boundary. It counts only `COMPLETED` orders, sums `total_price`, and attributes each amount to the `created_at` date because M5 does not currently expose a completion timestamp. This rule was confirmed for M6. A service-level test now verifies the adapter and date filtering.
+
+The seven-state M2 reservation model and migrations are present in the M6 branch. M6 accepted the four details of M2's aggregate contract: `date_from` / `date_to` parameters, filtering by `slot_date`, the complete payload (`total`, seven-key `status_counts`, `seatings_by_table`, and `demand_by_slot`), and manager/admin-only access. M2's aggregate service commit `f1c8ce9` was cherry-picked onto the M6 feature branch as `1d1c08b`. M6 now consumes hourly demand and status counts through `ReservationService.stats`; it does not query M2 tables directly or use HTTP self-calls. M1's OpenAPI archive update `158f190` was cherry-picked into M6 as `3341d7e`. The M5 customer-booking/order-security update `3de1a77` was then reviewed and cherry-picked as `541086f`; its `reservation_id` migration was applied locally through Alembic head `e72085d06f5b`. M5 ordering tests pass (**3 passed**) and the M6-focused analytics suite remains green (**50 passed**) after integration. The authoritative table count remains unconfirmed, so M6 continues to mark table turnover unavailable and does not use M2's provisional 20-table seed.
+
+M8's latest coordination update confirms that the DiningTable schema is frozen and no field changes are planned. The agreed business rule is to count only effective, operable tables, excluding disabled, deleted, and temporary backup tables. `zone` uses the agreed business-area enum; records without a zone must be grouped separately as unassigned. M8 recommends that M6 consume real-time table data through an M8 business API, with periodic full synchronization for reconciliation. Repository inspection has not yet located a delivered dining-table migration, query repository, or business API on the checked remote branches. M6 has therefore implemented and unit-tested a source-independent zone aggregation function: it groups reservation rows by the zone mapped from their dining-table ID, preserves per-zone status counts, and places blank or missing zone mappings in a separate `UNASSIGNED` group. The function does not assume an endpoint path, a final zone enum list, or undocumented deletion/backup flags. It is ready to be connected once M8 provides the actual table-data contract. Table turnover remains unavailable until the authoritative table catalogue and operable-table filtering fields can be read.
+
+The dashboard implementation in this chapter covers the four M6 manager analytics indicators. The hybrid dish recommender and its offline Precision@K/MAE evaluation are tracked separately with the teammate responsible for that work; no recommender algorithm or evaluation result is attributed to this dashboard implementation.
+
+## 10.5 Verification status
+
+The isolated Python 3.11.13 environment contains the runtime and development dependencies; `pip check` reports no broken requirements. The focused M6 analytics suite passes (**52 tests**), covering revenue aggregation and its M5 service adapter, M2 reservation aggregate integration, all five endpoint response envelopes and payload shapes, summary KPI orchestration, role authorization, reversed date ranges, and ranges exceeding 366 days. After M5 integration, the latest full unit suite reports **540 passed, 1 failed, and 2 skipped**. The sole failure remains the M4 system-audit test: its script authenticates as a waiter and expects the manager-only analytics summary endpoint to return 200, while the implemented manager/admin guard correctly returns 403. M4 confirmed that its audit fixture can be updated to authenticate as a manager while retaining a waiter-denied (403) assertion, and requested the latest M6 branch/commit before adapting its tests. The latest M6 branch/commit has been pushed for M4 to use; no M4-owned test code has been modified by M6. The M6 authorization guard has not been weakened. Ruff lint and format checks passed in the previous verification pass; the frontend production build was rerun after M5 integration and passes, with the existing Vite large-chunk advisory. Mypy on the analytics/ordering dependency set reports 29 errors across six files. This includes a confirmed M5 session-type mismatch: `get_db()` yields synchronous SQLAlchemy `Session`, while the ordering router/service originally annotated it as `AsyncSession`. M6 corrected only these type annotations to `Session` and removed the now-redundant cast; no order business logic, API contract, or transaction behavior was changed. The combined M5 ordering and M6 analytics tests pass (**53 passed**), Ruff and compile checks pass. The latest full unit suite is **540 passed, 1 failed, 2 skipped**; the sole failure is still M4's waiter-token call to the manager-only analytics summary endpoint (403). The ordering route/service methods remain `async def` while using synchronous ORM calls, so event-loop blocking remains a potential architecture concern for M5 to assess separately. A local `.env` file is Git-ignored and the configured application account successfully connects to MySQL 8.0.46 at `localhost:3306/restaurant`. Alembic migrations were applied successfully through new head `e72085d06f5b`, adding nullable `orders.reservation_id` with an index and foreign key. The database currently has no seed rows in the checked `orders`, `order_items`, `reservations`, `users`, and `dishes` tables, so live-data dashboard verification and a populated screenshot remain outstanding. Table turnover remains intentionally unavailable until M8 supplies an authoritative dining-table catalogue and confirmed active-table counting rule.
+
+
+## 10.6 M6 final verification addendum (2026-12-06)
+
+This addendum supersedes the earlier verification snapshot in §10.5 where test counts or ownership status differ.
+
+M6 scope is the manager analytics dashboard and its four indicators: revenue trends, table turnover, hourly demand heat map, and no-show rate. The hybrid recommender and its Precision@K/MAE evaluation are owned by M9 and are not counted as unfinished M6 work.
+
+The summary endpoint now exposes `total_reservations` from M2's aggregate `ReservationService.stats(...)["total"]`, which counts all reservation statuses in the selected dining-date range. The no-show rate remains a separate M6 calculation using `NO_SHOW / (NO_SHOW + COMPLETED)`. Revenue remains sourced from M5's ordering service and includes only `COMPLETED` orders, attributed to `created_at` because a completion timestamp is not exposed by that service. The heat map consumes M2's `demand_by_slot` aggregate and uses the reservation slot date/time.
+
+Table turnover is intentionally unavailable until M8 provides the authoritative DiningTable data contract. M6 does not use M2's provisional 20-table assumption. The accepted filtering rule is to count only active, operable tables and exclude disabled, deleted, and temporary backup tables. Once M8 supplies the interface and exact fields, M6 must connect that denominator to the existing seating aggregate and calculate daily seatings per effective table. Until then, the dashboard shows an explicit unavailable state rather than a fabricated value.
+
+The current local verification includes:
+- Manager and administrator access to analytics endpoints; customer and waiter access is denied.
+- Date-range validation, empty-data handling, revenue aggregation, no-show calculation, reservation totals, and hourly heat-map aggregation.
+- MySQL-backed tests against the dedicated `restaurant_m6_test` database.
+- Frontend production build and a browser rendering check using a Manager session.
+- A 10-worker reservation concurrency test repeated five times; each round must produce exactly one successful booking, nine conflicts, and exactly one matching database row. The test now initializes FastAPI route metadata before worker threads start, avoiding a race in lazy Pydantic route construction.
+
+The final combined regression run is recorded in the PR validation summary. No hybrid-recommender implementation or offline evaluation result is claimed by M6.

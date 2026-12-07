@@ -1,9 +1,8 @@
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, cast
+from typing import Any
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from src.application.membership.loyalty import LoyaltyService, OrderCompletedIn
@@ -25,7 +24,7 @@ from src.data.schema.order_schema import OrderCreateSchema
 
 
 class OrderingService:
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: Session):
         self.db = db
 
     async def submit_order(self, payload: OrderCreateSchema, *, user_id: str | None = None):
@@ -98,7 +97,7 @@ class OrderingService:
         return list(self.db.scalars(query).all())
 
     def _staff_db(self) -> Session:
-        return cast(Session, self.db)
+        return self.db
 
     def list_orders(self) -> list[dict[str, Any]]:
         db = self._staff_db()

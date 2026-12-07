@@ -1,5 +1,5 @@
 <template>
-  <div class="container">
+  <div class="container" :class="{ 'analytics-container': currentPage === 'analytics' }">
     <h1>Restaurant Ordering System</h1>
 
     <nav class="page-nav">
@@ -57,13 +57,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, defineAsyncComponent } from 'vue'
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
-
-import AnalyticsDashboard from './components/AnalyticsDashboard.vue'
 import CustomerBooking from './components/CustomerBooking.vue'
 import StaffDashboard from './components/StaffDashboard.vue'
+
+const AnalyticsDashboard = defineAsyncComponent(
+  () => import('./components/AnalyticsDashboard.vue')
+)
 
 const currentPage = ref<'ordering' | 'booking' | 'analytics' | 'staff'>('ordering')
 
@@ -176,6 +178,7 @@ onMounted(() => {
 
 <style scoped>
 .container { max-width: 700px; margin: 30px auto; padding: 0 20px; }
+.container.analytics-container { max-width: 1126px; width: 100%; }
 .page-nav { display: flex; gap: 10px; margin-bottom: 20px; }
 .page-nav button { padding: 8px 16px; cursor: pointer; }
 .category-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
