@@ -12,7 +12,7 @@ def seed_dining_tables():
         DiningTable(table_no="A02", zone="main", seats=4, status="available"),
         DiningTable(table_no="B01", zone="terrace", seats=6, status="available"),
         DiningTable(table_no="B02", zone="terrace", seats=8, status="occupied"),
-        DiningTable(table_no="C01", zone="private", seats=10, status="inactive"),
+        DiningTable(table_no="C01", zone="private", seats=10, status="inactive")
     ]
     for table in test_tables:
         exist = db.query(DiningTable).filter_by(table_no=table.table_no).first()
@@ -22,6 +22,5 @@ def seed_dining_tables():
     db.close()
     print("✅ dining_tables seed data inserted finished")
 
-if __name__ == "__main__":
+if __name__ == "_main__":
     seed_dining_tables()
-
