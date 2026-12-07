@@ -24,4 +24,3 @@ def seed_dining_tables():
 
 if __name__ == "_main__":
     seed_dining_tables()
-
