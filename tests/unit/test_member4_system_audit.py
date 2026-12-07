@@ -28,3 +28,15 @@ def test_member4_contract_and_system_regressions():
     december = json.loads((root / "docs/testing/member4/2026-12-06-api.json").read_text())["checks"]
     lost = [key for key, passed in december.items() if passed and not current.get(key)]
     assert not lost, lost
+
+    required = {
+        "analytics anonymous HTTP 401 code 30001",
+        "analytics customer HTTP 403 code 30003",
+        "analytics waiter HTTP 403 code 30003",
+        "analytics manager HTTP 200 code 0",
+        "analytics admin HTTP 200 code 0",
+        "analytics reflects completed sale",
+        "membership replay preserves sales totals",
+    }
+    failed = sorted(name for name in required if current.get(name) is not True)
+    assert not failed, failed
