@@ -1,8 +1,10 @@
-from src.data.database import SessionLocal
+from src.data.database import _session_factory
 from src.data.models.dining_table import DiningTable
+SessionLocal = _session_factory
+
 
 def seed_dining_tables():
-    db = SessionLocal()
+    db = _session_factory()
     test_tables = [
         DiningTable(table_no="A01", zone="main", seats=2, status="available"),
         DiningTable(table_no="A02", zone="main", seats=4, status="available"),
