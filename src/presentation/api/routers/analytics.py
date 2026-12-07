@@ -13,6 +13,7 @@ from src.application.analytics.service import (
     get_noshow_rate,
     get_revenue,
     get_summary,
+    get_table_capacity_by_zone,
     get_table_turnover,
     resolve_date_range,
 )
@@ -94,6 +95,22 @@ def api_get_revenue(
         get_revenue(db, period_start, period_end),
         request,
         "Revenue trends retrieved",
+    )
+
+
+@router.get("/table-capacity-by-zone")
+def api_get_table_capacity_by_zone(
+    request: Request,
+    _identity: AnalyticsViewer,
+    db: Annotated[Session, Depends(get_db)],
+    start_date: StartDateQuery = None,
+    end_date: EndDateQuery = None,
+) -> dict[str, Any]:
+    _validated_date_range(start_date, end_date)
+    return _success_response(
+        get_table_capacity_by_zone(db),
+        request,
+        "Table capacity by zone retrieved",
     )
 
 
