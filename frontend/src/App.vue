@@ -1,15 +1,17 @@
 <template>
-  <div class="container">
+  <div class="container" :class="{ 'analytics-container': currentPage === 'analytics' }">
     <h1>Restaurant Ordering System</h1>
 
     <nav class="page-nav">
       <button @click="currentPage = 'ordering'">Menu</button>
       <button @click="currentPage = 'booking'">Book a Table</button>
       <button @click="currentPage = 'analytics'">Manager Dashboard</button>
+      <button @click="currentPage = 'staff'">Staff Desk</button>
     </nav>
 
     <AnalyticsDashboard v-if="currentPage === 'analytics'" />
     <CustomerBooking v-else-if="currentPage === 'booking'" />
+    <StaffDashboard v-else-if="currentPage === 'staff'" />
 
     <div v-else>
       <div class="category-bar">
@@ -23,6 +25,9 @@
         </button>
       </div>
 
+      <p v-if="menuUnavailable" role="alert">
+        Menu unavailable. <button @click="loadMenu">Retry menu</button>
+      </p>
       <div class="food-list">
         <div class="food-item" v-for="food in filteredFoodList" :key="food.id">
           <h3>{{ food.name }}</h3>
@@ -52,14 +57,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, defineAsyncComponent } from 'vue'
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
-
-import AnalyticsDashboard from './components/AnalyticsDashboard.vue'
 import CustomerBooking from './components/CustomerBooking.vue'
+import StaffDashboard from './components/StaffDashboard.vue'
 
-const currentPage = ref<'ordering' | 'booking' | 'analytics'>('ordering')
+const AnalyticsDashboard = defineAsyncComponent(
+  () => import('./components/AnalyticsDashboard.vue')
+)
+
+const currentPage = ref<'ordering' | 'booking' | 'analytics' | 'staff'>('ordering')
 
 interface Food {
   id: number
@@ -71,15 +79,7 @@ interface CartItem extends Food {
   count: number
 }
 
-const mockFoodList: Food[] = [
-  { id: 1, name: 'Signature Fried Rice', price: 18, category: 'Main' },
-  { id: 2, name: 'Tomato with Egg', price: 16, category: 'Main' },
-  { id: 3, name: 'Coke Chicken Wings', price: 28, category: 'Main' },
-  { id: 4, name: 'Seaweed Egg Soup', price: 8, category: 'Soup' },
-  { id: 5, name: 'Coca-Cola', price: 4, category: 'Drink' },
-  { id: 6, name: 'Spring Rolls', price: 12, category: 'Appetizer' },
-]
-
+const menuUnavailable = ref(false)
 const foodList = ref<Food[]>([])
 const customerName = ref("")
 const reservationId = ref<number | null>(null)
@@ -99,12 +99,16 @@ const filteredFoodList = computed(() => {
 const loadMenu = async () => {
   try {
     const res = await axios.get("/api/v1/orders/menu")
-    if (res.data.code === 0) {
+    if (res.data.code === 0 && Array.isArray(res.data.data)) {
       foodList.value = res.data.data
+      menuUnavailable.value = false
+      return
     }
-  } catch (err: any) {
-    foodList.value = mockFoodList
+  } catch {
+    // A failed request must never expose sample dish IDs for ordering.
   }
+  foodList.value = []
+  menuUnavailable.value = true
 }
 
 const addToCart = (food: Food) => {
@@ -174,6 +178,7 @@ onMounted(() => {
 
 <style scoped>
 .container { max-width: 700px; margin: 30px auto; padding: 0 20px; }
+.container.analytics-container { max-width: 1126px; width: 100%; }
 .page-nav { display: flex; gap: 10px; margin-bottom: 20px; }
 .page-nav button { padding: 8px 16px; cursor: pointer; }
 .category-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }

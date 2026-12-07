@@ -27,7 +27,7 @@ def test_health_ok(client: TestClient) -> None:
     resp = client.get("/health")
     assert resp.status_code == 200
     body = resp.json()
-    assert body["status"] == "ok"
+    assert body["data"]["status"] == "ok"
 
 
 def test_root_index(client: TestClient) -> None:
