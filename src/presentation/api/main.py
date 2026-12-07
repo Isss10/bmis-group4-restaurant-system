@@ -21,6 +21,7 @@ from src.common.envelope import Envelope
 from src.common.middleware import REQUEST_ID_ATTR, configure_logging, register_middleware
 from src.common.security import CurrentUser, Role
 from src.data.database import reset_engine
+from src.presentation.api.routers.dining_table import router as dining_table_router
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +123,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(_build_root_router(cfg))
     app.include_router(_build_health_router())
     app.include_router(_build_auth_router())
+    app.include_router(dining_table_router)
 
     from src.presentation.api.routers.membership import install_membership
 
