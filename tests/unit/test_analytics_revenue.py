@@ -306,6 +306,7 @@ def test_reservation_metrics_use_m2_aggregate_service(monkeypatch: pytest.Monkey
         return payload
 
     monkeypatch.setattr(service.ReservationService, "stats", fake_stats)
+    monkeypatch.setattr(service, "_get_effective_dining_tables", lambda _db: [])
     start = date(2026, 12, 1)
     end = date(2026, 12, 2)
 

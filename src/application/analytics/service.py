@@ -9,6 +9,8 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from src.application.analytics.schemas import RecommendationResponse
@@ -17,9 +19,9 @@ from src.application.reservation.models import ReservationStatus
 from src.application.reservation.service import ReservationService
 from src.data.schema.review import DishRatingStats
 
-# Set only after the team confirms the authoritative table count. M2's 20-table
-# DEFAULT_TABLE_IDS is explicitly provisional in its integration status note.
-DEFAULT_TABLE_COUNT: int | None = None
+# M8's frozen dining_tables contract is the source of truth. Only available and
+# occupied tables are operational; inactive tables are excluded from turnover.
+EFFECTIVE_TABLE_STATUSES = frozenset({"AVAILABLE", "OCCUPIED"})
 SEATING_STATUSES = frozenset({"SEATED", "COMPLETED"})
 NO_SHOW_DENOMINATOR_STATUSES = frozenset({"NO_SHOW", "COMPLETED"})
 EXCLUDED_DEMAND_STATUSES = frozenset({"CANCELLED", "EXPIRED"})
@@ -170,7 +172,7 @@ def aggregate_table_turnover(
     reservations: list[dict[str, Any]],
     start_date: date,
     end_date: date,
-    table_count: int | None = DEFAULT_TABLE_COUNT,
+    table_count: int | None = None,
 ) -> list[dict[str, Any]]:
     """Calculate daily seatings per available table.
 
@@ -273,17 +275,88 @@ def _get_reservation_stats(start_date: date, end_date: date) -> dict[str, Any]:
     return ReservationService().stats(date_from=start_date, date_to=end_date)
 
 
+def _get_effective_dining_tables(db: Session) -> list[dict[str, Any]] | None:
+    """Read M8's frozen table contract without importing its not-yet-merged ORM model.
+
+    Returning None means the dining_tables table is not available in this
+    environment yet; an empty list means it exists but has no effective tables.
+    """
+    try:
+        result = db.execute(
+            text(
+                "SELECT id, table_no, zone, seats, status "
+                "FROM dining_tables "
+                "WHERE LOWER(status) IN ('available', 'occupied')"
+            )
+        )
+    except SQLAlchemyError:
+        db.rollback()
+        return None
+    return [dict(row) for row in result.mappings().all()]
+
+
+def aggregate_table_capacity_by_zone(
+    tables: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Summarise effective table count and seat capacity by zone."""
+    grouped: dict[str, dict[str, Any]] = {}
+    for table in tables:
+        zone = str(table.get("zone") or "").strip() or "UNASSIGNED"
+        item = grouped.setdefault(zone, {"zone": zone, "table_count": 0, "total_seats": 0})
+        item["table_count"] += 1
+        item["total_seats"] += max(0, int(table.get("seats") or 0))
+    return [grouped[key] for key in sorted(grouped)]
+
+
+def get_table_capacity_by_zone(db: Session) -> list[dict[str, Any]]:
+    """Return effective table count and seat capacity grouped by zone."""
+    tables = _get_effective_dining_tables(db)
+    if not tables:
+        return []
+    return aggregate_table_capacity_by_zone(tables)
+
+
 def get_table_turnover(
     db: Session,
     start_date: date | None = None,
     end_date: date | None = None,
 ) -> list[dict[str, Any]]:
-    """Keep turnover unavailable until M8 supplies an authoritative table count."""
-    resolve_date_range(start_date, end_date)
-    if DEFAULT_TABLE_COUNT is None:
+    """Calculate daily seatings per effective M8 dining table.
+
+    Both available and occupied tables are operational and belong in the
+    denominator. Inactive tables are excluded. If M8's table has not been
+    created in the current database, keep the metric explicitly unavailable.
+    """
+    resolved_start, resolved_end = resolve_date_range(start_date, end_date)
+    tables = _get_effective_dining_tables(db)
+    if not tables:
         return []
-    # The confirmed denominator must come from M8's dining_tables catalogue.
-    return []
+
+    table_count = len(tables)
+    stats = _get_reservation_stats(resolved_start, resolved_end)
+    daily_seatings: Counter[date] = Counter()
+    for row in stats.get("seatings_by_table", []):
+        try:
+            seating_date = date.fromisoformat(str(row["date"]))
+            count = int(row["seatings"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if resolved_start <= seating_date <= resolved_end and count > 0:
+            daily_seatings[seating_date] += count
+
+    result: list[dict[str, Any]] = []
+    current = resolved_start
+    while current <= resolved_end:
+        seatings = daily_seatings[current]
+        result.append(
+            {
+                "date": current,
+                "turnover": round(seatings / table_count, 4),
+                "seatings": seatings,
+            }
+        )
+        current += timedelta(days=1)
+    return result
 
 
 def get_demand_heatmap(

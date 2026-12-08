@@ -12,6 +12,7 @@ from src.presentation.api.routers import analytics as analytics_router
 ANALYTICS_PATHS = (
     "/api/v1/analytics/summary",
     "/api/v1/analytics/revenue",
+    "/api/v1/analytics/table-capacity-by-zone",
     "/api/v1/analytics/table-turnover",
     "/api/v1/analytics/demand-heatmap",
     "/api/v1/analytics/no-show-rate",
@@ -65,6 +66,7 @@ def mock_analytics_services(monkeypatch: pytest.MonkeyPatch) -> None:
         },
     )
     monkeypatch.setattr(analytics_router, "get_revenue", lambda *_args: [])
+    monkeypatch.setattr(analytics_router, "get_table_capacity_by_zone", lambda *_args: [])
     monkeypatch.setattr(analytics_router, "get_table_turnover", lambda *_args: [])
     monkeypatch.setattr(analytics_router, "get_demand_heatmap", lambda *_args: [])
     monkeypatch.setattr(
@@ -138,6 +140,7 @@ def test_analytics_endpoints_allow_manager_and_admin(
             },
         },
         "/api/v1/analytics/revenue": [],
+        "/api/v1/analytics/table-capacity-by-zone": [],
         "/api/v1/analytics/table-turnover": [],
         "/api/v1/analytics/demand-heatmap": [],
         "/api/v1/analytics/no-show-rate": {

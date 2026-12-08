@@ -77,3 +77,14 @@ The current local verification includes:
 - A 10-worker reservation concurrency test repeated five times; each round must produce exactly one successful booking, nine conflicts, and exactly one matching database row. The test now initializes FastAPI route metadata before worker threads start, avoiding a race in lazy Pydantic route construction.
 
 The final combined regression run is recorded in the PR validation summary. No hybrid-recommender implementation or offline evaluation result is claimed by M6.
+
+
+## 10.7 Dining-table integration (M8 schema freeze)
+
+M8 confirmed the `dining_tables` schema: `id`, `table_no`, nullable `zone`, `seats`, and `status`. Zone values are `main`, `terrace`, and `private`, with null retained as unassigned. The status values are `available`, `occupied`, and `inactive`.
+
+M6 now reads the frozen table contract from `dining_tables` through a read-only adapter. Both `available` and `occupied` tables are counted as operational tables for the turnover denominator; `inactive` tables are excluded. Daily seatings continue to come from M2's `ReservationService.stats(...)["seatings_by_table"]` aggregate, preserving module ownership of reservation data. Daily turnover is calculated as the sum of actual seatings divided by the number of operational dining tables. The date series includes zero-seating days.
+
+The adapter deliberately does not import M8's ORM model or depend on its Alembic migration, because M8's current environment cannot run the global migration chain. If the table is not yet present in a database, the metric remains unavailable instead of returning a fabricated denominator. Once the table is created, the same read-only query uses the frozen schema without requiring a code change.
+
+The capacity aggregation groups effective tables by `zone`, sums `seats`, and places null or blank zones in `UNASSIGNED`. Inactive tables are excluded from both the turnover denominator and effective capacity totals. The aggregation is covered by SQLite-backed unit tests; production MySQL integration remains dependent on M8's table being created in the shared environment.
