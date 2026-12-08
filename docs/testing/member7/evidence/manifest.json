@@ -1,0 +1,166 @@
+{
+  "additional_test_files": [
+    {
+      "path": "tests/unit/test_member7_lost_update.py",
+      "sha256": "651353c1dd9fa6cfe005a25bce284fcd370f5d482d55d3888a2b040b36fd3239"
+    },
+    {
+      "path": "tests/unit/test_member7_lost_update_http.py",
+      "sha256": "532bf7bd2b6d6e2e190832de486cdae087299d0db279e2daa6caab52accc09d3"
+    }
+  ],
+  "baseline": "45786b7a2b55593b7dc4402532adf61794b1396a",
+  "branch": "member7-final-acceptance",
+  "coverage": {
+    "branches_covered": 406,
+    "branches_valid": 526,
+    "combined_percent": 90.09,
+    "lines_covered": 2866,
+    "lines_valid": 3106,
+    "threshold_percent": 80.0
+  },
+  "redaction": "JUnit hostname and checkout path removed; coverage source normalized to src. Raw archives remain outside Git. Screenshots are unmodified.",
+  "regression_completed_at": "2026-12-08T15:59:47.3073264+08:00",
+  "regression_exit_code": 0,
+  "screenshots": [
+    {
+      "file": "evidence/screenshots/ui/01_menu.png",
+      "identical_to": null,
+      "sha256": "33e299afdfe70dc3e8861c0be74349aa74dc68f8f9f25b983a12b8fcb49a4dae"
+    },
+    {
+      "file": "evidence/screenshots/ui/02_booking_form.png",
+      "identical_to": null,
+      "sha256": "f7135f6f9e9901f32ac122549fddaa7844d79200174415e9339668a8fc4e6066"
+    },
+    {
+      "file": "evidence/screenshots/ui/03_booking_held.png",
+      "identical_to": null,
+      "sha256": "2c4d2d781462f9817dff42f4288dbebc2fcddc0fb3ec030a252b4c9ccb14348b"
+    },
+    {
+      "file": "evidence/screenshots/ui/04_duplicate_booking.png",
+      "identical_to": "evidence/screenshots/ui/03_booking_held.png",
+      "sha256": "2c4d2d781462f9817dff42f4288dbebc2fcddc0fb3ec030a252b4c9ccb14348b"
+    },
+    {
+      "file": "evidence/screenshots/ui/05_booking_confirmed_via_api.png",
+      "identical_to": null,
+      "sha256": "3d6f3df40359d5636ae32d86c0771dd65a4ba844e0e002ebd620d9a337cf91c2"
+    },
+    {
+      "file": "evidence/screenshots/ui/06_checkout.png",
+      "identical_to": null,
+      "sha256": "9a02d0594a6f467a905b47c5ff3cf5d1c00ee46619fd8c0c7077d16b697d0003"
+    },
+    {
+      "file": "evidence/screenshots/ui/07_order_submitted.png",
+      "identical_to": null,
+      "sha256": "41e2638a24e52a0d346763a4a7d2c05b11b59f7f15386bbae11e1d5692c8e0f1"
+    },
+    {
+      "file": "evidence/screenshots/ui/08_staff_login.png",
+      "identical_to": null,
+      "sha256": "8ad32993c9d539cdafd672938f12bb18901a1d6b4e46b01bf0327fb2922d2701"
+    },
+    {
+      "file": "evidence/screenshots/ui/09_staff_live_lists.png",
+      "identical_to": null,
+      "sha256": "760907199cf2cf84b84fe0d0dd2cba825bc59074d9346beb950d1dd6da78f7b5"
+    },
+    {
+      "file": "evidence/screenshots/ui/10_reservation_seated.png",
+      "identical_to": null,
+      "sha256": "f969be9592b557d8f1bf14ca31e725527aeb4a69c7bef5203cd498f3e384ab13"
+    },
+    {
+      "file": "evidence/screenshots/ui/11_order_completed.png",
+      "identical_to": null,
+      "sha256": "7daace701aedd786e414d439020b6d0677c3205e3c51aba73476797f2bf9a216"
+    },
+    {
+      "file": "evidence/screenshots/ui/11_order_preparing.png",
+      "identical_to": null,
+      "sha256": "bb8322841ba2581ee164bb8f410710662a51a61e66498773c1eb64fb7224f33e"
+    },
+    {
+      "file": "evidence/screenshots/ui/12_reservation_completed.png",
+      "identical_to": null,
+      "sha256": "9f701acb96740acbced6e971509320a9fbe0cf4d7091414f98ee99cd5d9f2c24"
+    },
+    {
+      "file": "evidence/screenshots/ui/13_manager_dashboard.png",
+      "identical_to": null,
+      "sha256": "a02572b37faf75974f6fbc206463486888db4e00c476a665b069118d68bdd2be"
+    },
+    {
+      "file": "evidence/screenshots/membership/01_membership_login.png",
+      "identical_to": null,
+      "sha256": "6d22b0b2289c3a07f8c137d3db2a8d00e04dafb87a00b0cbab853ce2492c3f48"
+    },
+    {
+      "file": "evidence/screenshots/membership/02_customer_registration.png",
+      "identical_to": null,
+      "sha256": "59aa8501ffba17b8165782f1acac847aefa834df5a97e31af2d9452bec03324a"
+    },
+    {
+      "file": "evidence/screenshots/membership/03_customer_profile.png",
+      "identical_to": null,
+      "sha256": "4a9ce9daed295fef0b11a0435b068c3ebd7c14a4003f1a99be4666ee14e74059"
+    },
+    {
+      "file": "evidence/screenshots/membership/04_customer_logged_out.png",
+      "identical_to": "evidence/screenshots/membership/01_membership_login.png",
+      "sha256": "6d22b0b2289c3a07f8c137d3db2a8d00e04dafb87a00b0cbab853ce2492c3f48"
+    },
+    {
+      "file": "evidence/screenshots/membership/05_admin_accounts.png",
+      "identical_to": null,
+      "sha256": "10fabb6d2bd70e3540f2cd237ee1469ee16a65ef400487ab270828a7c22b8164"
+    },
+    {
+      "file": "evidence/screenshots/membership/06_admin_create_account.png",
+      "identical_to": null,
+      "sha256": "8a0bacf7aa154aa365a44b1335d56fb1abea2f4f2ab40ff769a46a3b14c6a4b8"
+    },
+    {
+      "file": "evidence/screenshots/membership/07_admin_waiter_created.png",
+      "identical_to": null,
+      "sha256": "d74447d05bd388659c21c38ea7a4c400a85e920b90f9ec254d661613b262e4b6"
+    }
+  ],
+  "source_archives": [
+    {
+      "file": "Member7-Regression-20261208-155356.zip",
+      "sha256": "3b041213818e824834aeb2c3ad1c443a1d0544892d80263cab108796d394d805"
+    },
+    {
+      "file": "Member7-Round-20261208-001857-retry-002030.zip",
+      "sha256": "8eef9b4ee98ca1db65db8b8f00bc0e520914bb92e894988902856c8d97d34d68"
+    },
+    {
+      "file": "Member7-LostUpdate-20261208-002658.zip",
+      "sha256": "52e28c11af820e9f203d447f8ae35f1e1d56e2c92610a76ff8bdf92ead5ce2b4"
+    },
+    {
+      "file": "Member7-HTTP-20261208-003606.zip",
+      "sha256": "5d05d28f0231c706a87991e10ab4314ad19bd7aa15cf9475ed329dd24b622ad3"
+    },
+    {
+      "file": "Member7-UI-v2-20261208-004534-953318.zip",
+      "sha256": "312cf256a80d53ca99b4dcb96e88ccf4311ac67f9d0eb4341250ad32f9d42925"
+    },
+    {
+      "file": "Member7-Membership-20261208-005015-162051.zip",
+      "sha256": "f623b75e86822db22ac4d54173d37451ac127b384621b2532b0b45cd96c25d8d"
+    }
+  ],
+  "unit": {
+    "collected": 554,
+    "errors": 0,
+    "failed": 0,
+    "passed": 552,
+    "seconds": 341.36,
+    "skipped": 2
+  }
+}

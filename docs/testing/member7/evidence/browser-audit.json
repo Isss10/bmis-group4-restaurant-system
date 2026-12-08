@@ -1,0 +1,9 @@
+{
+  "food_cards_after_menu_outage": 0,
+  "loyalty_api": {
+    "coupon_quote": "22.50",
+    "points_balance": 7
+  },
+  "menu_recovered": true,
+  "persisted_checkout": true
+}
