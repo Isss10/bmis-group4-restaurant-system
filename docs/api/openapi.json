@@ -940,6 +940,17 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "reservation_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reservation Id"
           }
         },
         "required": [
@@ -1028,6 +1039,17 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "reservation_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reservation Id"
           },
           "status": {
             "title": "Status",
@@ -1317,6 +1339,7 @@
         "type": "string"
       },
       "RecommendationResponse": {
+        "description": "Dish recommendation returned by the existing recommendation endpoint.",
         "properties": {
           "dish_id": {
             "title": "Dish Id",
@@ -1750,23 +1773,78 @@
         ]
       }
     },
-    "/api/v1/analytics/analytics/demand-heatmap": {
+    "/api/v1/analytics/demand-heatmap": {
       "get": {
-        "operationId": "api_get_demand_heatmap_api_v1_analytics_analytics_demand_heatmap_get",
+        "operationId": "api_get_demand_heatmap_api_v1_analytics_demand_heatmap_get",
+        "parameters": [
+          {
+            "description": "Inclusive start date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date (YYYY-MM-DD)",
+              "title": "Start Date"
+            }
+          },
+          {
+            "description": "Inclusive end date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date (YYYY-MM-DD)",
+              "title": "End Date"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {},
-                  "title": "Response Api Get Demand Heatmap Api V1 Analytics Analytics Demand Heatmap Get",
-                  "type": "array"
+                  "additionalProperties": true,
+                  "title": "Response Api Get Demand Heatmap Api V1 Analytics Demand Heatmap Get",
+                  "type": "object"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Api Get Demand Heatmap",
         "tags": [
           "analytics",
@@ -1774,23 +1852,78 @@
         ]
       }
     },
-    "/api/v1/analytics/analytics/no-show-rate": {
+    "/api/v1/analytics/no-show-rate": {
       "get": {
-        "operationId": "api_get_noshow_rate_api_v1_analytics_analytics_no_show_rate_get",
+        "operationId": "api_get_noshow_rate_api_v1_analytics_no_show_rate_get",
+        "parameters": [
+          {
+            "description": "Inclusive start date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date (YYYY-MM-DD)",
+              "title": "Start Date"
+            }
+          },
+          {
+            "description": "Inclusive end date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date (YYYY-MM-DD)",
+              "title": "End Date"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Api Get Noshow Rate Api V1 Analytics Analytics No Show Rate Get",
+                  "title": "Response Api Get Noshow Rate Api V1 Analytics No Show Rate Get",
                   "type": "object"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Api Get Noshow Rate",
         "tags": [
           "analytics",
@@ -1798,9 +1931,9 @@
         ]
       }
     },
-    "/api/v1/analytics/analytics/recommendations/{customer_id}": {
+    "/api/v1/analytics/recommendations/{customer_id}": {
       "get": {
-        "operationId": "recommend_for_customer_api_v1_analytics_analytics_recommendations__customer_id__get",
+        "operationId": "recommend_for_customer_api_v1_analytics_recommendations__customer_id__get",
         "parameters": [
           {
             "in": "path",
@@ -1820,7 +1953,7 @@
                   "items": {
                     "$ref": "#/components/schemas/RecommendationResponse"
                   },
-                  "title": "Response Recommend For Customer Api V1 Analytics Analytics Recommendations  Customer Id  Get",
+                  "title": "Response Recommend For Customer Api V1 Analytics Recommendations  Customer Id  Get",
                   "type": "array"
                 }
               }
@@ -1845,23 +1978,78 @@
         ]
       }
     },
-    "/api/v1/analytics/analytics/revenue": {
+    "/api/v1/analytics/revenue": {
       "get": {
-        "operationId": "api_get_revenue_api_v1_analytics_analytics_revenue_get",
+        "operationId": "api_get_revenue_api_v1_analytics_revenue_get",
+        "parameters": [
+          {
+            "description": "Inclusive start date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date (YYYY-MM-DD)",
+              "title": "Start Date"
+            }
+          },
+          {
+            "description": "Inclusive end date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date (YYYY-MM-DD)",
+              "title": "End Date"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {},
-                  "title": "Response Api Get Revenue Api V1 Analytics Analytics Revenue Get",
-                  "type": "array"
+                  "additionalProperties": true,
+                  "title": "Response Api Get Revenue Api V1 Analytics Revenue Get",
+                  "type": "object"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Api Get Revenue",
         "tags": [
           "analytics",
@@ -1869,23 +2057,78 @@
         ]
       }
     },
-    "/api/v1/analytics/analytics/summary": {
+    "/api/v1/analytics/summary": {
       "get": {
-        "operationId": "api_get_summary_api_v1_analytics_analytics_summary_get",
+        "operationId": "api_get_summary_api_v1_analytics_summary_get",
+        "parameters": [
+          {
+            "description": "Inclusive start date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date (YYYY-MM-DD)",
+              "title": "Start Date"
+            }
+          },
+          {
+            "description": "Inclusive end date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date (YYYY-MM-DD)",
+              "title": "End Date"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Api Get Summary Api V1 Analytics Analytics Summary Get",
+                  "title": "Response Api Get Summary Api V1 Analytics Summary Get",
                   "type": "object"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Api Get Summary",
         "tags": [
           "analytics",
@@ -1893,23 +2136,157 @@
         ]
       }
     },
-    "/api/v1/analytics/analytics/table-turnover": {
+    "/api/v1/analytics/table-capacity-by-zone": {
       "get": {
-        "operationId": "api_get_table_turnover_api_v1_analytics_analytics_table_turnover_get",
+        "operationId": "api_get_table_capacity_by_zone_api_v1_analytics_table_capacity_by_zone_get",
+        "parameters": [
+          {
+            "description": "Inclusive start date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date (YYYY-MM-DD)",
+              "title": "Start Date"
+            }
+          },
+          {
+            "description": "Inclusive end date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date (YYYY-MM-DD)",
+              "title": "End Date"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {},
-                  "title": "Response Api Get Table Turnover Api V1 Analytics Analytics Table Turnover Get",
-                  "type": "array"
+                  "additionalProperties": true,
+                  "title": "Response Api Get Table Capacity By Zone Api V1 Analytics Table Capacity By Zone Get",
+                  "type": "object"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Api Get Table Capacity By Zone",
+        "tags": [
+          "analytics",
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/analytics/table-turnover": {
+      "get": {
+        "operationId": "api_get_table_turnover_api_v1_analytics_table_turnover_get",
+        "parameters": [
+          {
+            "description": "Inclusive start date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date (YYYY-MM-DD)",
+              "title": "Start Date"
+            }
+          },
+          {
+            "description": "Inclusive end date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date (YYYY-MM-DD)",
+              "title": "End Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Get Table Turnover Api V1 Analytics Table Turnover Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Api Get Table Turnover",
         "tags": [
           "analytics",
@@ -2746,6 +3123,11 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "List Orders",
         "tags": [
           "ordering"
@@ -2881,6 +3263,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Get Order",
         "tags": [
           "ordering"
