@@ -5,7 +5,7 @@ from __future__ import annotations
 import secrets
 from argparse import Namespace
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -88,7 +88,7 @@ def _login(
     return login["user"]["id"], {"Authorization": f"Bearer {login['access_token']}"}
 
 
-def test_staff_completion_awards_points_once_to_signed_in_order_owner(
+def test_staff_completion_awards_points_once_to_signed_in_booked_order_owner(
     loyalty_checkout: tuple[TestClient, sessionmaker[Session], str, int],
 ) -> None:
     client, factory, password, dish_id = loyalty_checkout
@@ -96,14 +96,36 @@ def test_staff_completion_awards_points_once_to_signed_in_order_owner(
     other_id, other = _login(client, "loyalty-other@example.com", password, register_as="Recipient")
     waiter_id, waiter = _login(client, _WAITER_EMAIL, password)
 
+    reservation = _data(
+        client.post(
+            "/api/v1/reservations",
+            headers=owner,
+            json={
+                "table_id": 1,
+                "slot_date": (datetime.now(UTC).date() + timedelta(days=2)).isoformat(),
+                "slot_start": "16:30:00",
+                "party_size": 2,
+            },
+        )
+    )
+    assert reservation["status"] == "HELD"
+    reservation_id = reservation["id"]
+    confirmed = _data(client.post(f"/api/v1/reservations/{reservation_id}/confirm", headers=owner))
+    assert confirmed["status"] == "CONFIRMED"
+
     order = _data(
         client.post(
             "/api/v1/orders/",
             headers=owner,
-            json={"customer_name": "Recipient", "items": [{"dish_id": dish_id, "quantity": 2}]},
+            json={
+                "reservation_id": reservation_id,
+                "customer_name": "Recipient",
+                "items": [{"dish_id": dish_id, "quantity": 2}],
+            },
         )
     )
     order_id = str(order["id"])
+    assert order["reservation_id"] == reservation_id
     assert Decimal(str(order["total_price"])) == Decimal("25.98")
     staff_order_url = f"/api/v1/staff/orders/{order_id}"
     for state in ("ACCEPTED", "PREPARING", "SERVED"):
@@ -138,6 +160,7 @@ def test_staff_completion_awards_points_once_to_signed_in_order_owner(
         earned_audit = select(AuditLog).where(AuditLog.action == ACTION_POINTS_EARNED)
         audit = session.scalars(earned_audit).one()
         assert audit.actor_id == str(waiter_id)
+        assert audit.actor_role == "waiter"
         assert audit.entity_id == order_id
         assert audit.request_id == completed.headers["X-Request-ID"]
 
