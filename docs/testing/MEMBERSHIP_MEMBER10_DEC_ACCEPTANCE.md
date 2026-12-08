@@ -60,7 +60,10 @@ the [engineering report](../report/11-engineering-quality.md).
 The local suites in the table passed 240 tests. Alembic reports the single
 head `e72085d06f5b`. The local retest used the unit-test database fixtures.
 The [main CI MySQL job](https://github.com/Isss10/bmis-group4-restaurant-system/actions/runs/47960892111/job/147122872365)
-provides the MySQL migration and integration result separately.
+ran all six cases in `test_membership_mysql.py` to completion. They cover
+concurrent registration and session refresh, last-admin protection, audit
+rollback, and membership migration data preservation. The job reported nine
+passes across the selected integration suite.
 
 Account creation and changes carry the actor and request ID. The audit tests
 verify credential redaction, including nested fields and before/after snapshots.
