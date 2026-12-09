@@ -1,4 +1,4 @@
-﻿# ruff: noqa: S311
+# ruff: noqa: S311
 import random
 import sys
 from pathlib import Path

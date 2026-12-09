@@ -29,6 +29,21 @@ from sqlalchemy.sql.functions import now
 def compile_now_sqlite(element, compiler, **kw):
     return "CURRENT_TIMESTAMP"
 
+import sqlite3
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
+
+def _sqlite_concat(*args):
+    return "".join(str(arg) for arg in args)
+
+@event.listens_for(Engine, "connect")
+def sqlite_concat_hack(dbapi_connection, connection_record):
+    # 只有在连接 SQLite 时才注入 CONCAT 函数
+    if isinstance(dbapi_connection, sqlite3.Connection):
+        # 重点：加上 deterministic=True，告诉 SQLite 这是个确定性函数
+        dbapi_connection.create_function(
+            "CONCAT", -1, _sqlite_concat, deterministic=True
+        )
 
 os.environ.setdefault("APP_ENVIRONMENT", "testing")
 os.environ.setdefault("APP_JWT_SECRET_KEY", secrets.token_urlsafe(48))

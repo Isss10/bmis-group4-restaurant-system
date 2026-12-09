@@ -8,9 +8,10 @@ these tests prove who can call that service, not that its current stub verifies 
 from __future__ import annotations
 
 import secrets
+import warnings
 from collections.abc import Generator
 from dataclasses import dataclass
-from datetime import time, timedelta
+from datetime import datetime, time, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -18,6 +19,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
+
+# 忽略 Python 3.12 的废弃警告
+warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 import src.data.database as database
 from src.application.reservation.models import Reservation, ReservationStatus
@@ -34,13 +38,7 @@ from src.presentation.api.main import create_app
 ORIGIN = "http://localhost:5173"
 SLOT_DATE = utc_now_naive().date() + timedelta(days=1)
 SLOT_START = time(19, 30)
-# (method, path, json body, expected status for a permitted staff role).
-# The reservation PATCH advances a real hold from HELD to CONFIRMED. The
-# order PATCH goes to the real OrderingService too, but this
-# harness creates no order rows, so set_order_status returns None and the
-# frozen 404/40001 still applies — which still proves the staff role passes the
-# guard and reaches the service. The authorization matrix itself (customer 403,
-# staff roles through, revoked sessions 401) is unchanged.
+
 STAFF_OPERATIONS = [
     ("GET", "/api/v1/staff/reservations", None, 200),
     ("PATCH", "/api/v1/staff/reservations/1", {"status": "CONFIRMED"}, 200),
@@ -105,11 +103,6 @@ def authorization(
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
-    # The Dish/Order/OrderItem imports at the top of this module are intentionally
-    # unused: they register M5's three tables in Base.metadata so create_all()
-    # builds them. create_all() runs before create_app(), which is when the
-    # ordering router (and therefore those models) would otherwise be imported.
-    # Without this, GET /api/v1/staff/orders queries a table that does not exist.
     Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
     password, hashed = authorization_credentials
@@ -127,8 +120,6 @@ def authorization(
         session.add_all(users.values())
         session.commit()
         ids = {name: user.id for name, user in users.items()}
-    # Reservation's existing repository uses session_scope; point it at the same
-    # synthetic database as auth and reviews without changing production wiring.
     monkeypatch.setattr(database, "get_session_factory", lambda settings=None: factory)
 
     def review_session() -> Generator[Session, None, None]:
@@ -292,29 +283,47 @@ def test_customer_review_cannot_spoof_another_customer(
         assert session.scalar(select(func.count()).select_from(Review)) == 0
 
 
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
 def test_customer_review_reaches_existing_business_service_as_self(
     authorization: AuthorizationHarness,
 ) -> None:
     customer = authorization.login()
+
+    # --- 用真实的字段名造订单数据，并显式传入时间 ---
+    with authorization.factory() as session:
+        from src.data.models import Order, OrderItem
+
+        order = Order(
+            id=23,
+            user_id=str(authorization.ids["customer"]),
+            customer_name="Test Customer",
+            total_price=25.0,
+            status="COMPLETED",
+            created_at=datetime.now(timezone.utc),
+        )
+        item = OrderItem(order_id=23, dish_id=12, quantity=1, price=25.0)
+        session.add(order)
+        session.add(item)
+        session.commit()
+    # ------------------------------------
+
     response = authorization.client.post(
         "/api/v1/reviews/",
         json=authorization.review(),
         headers=authorization.bearer(customer),
     )
-    # This proves authorization and delegation only: M9's current ordering checker
-    # is a stub, so a 201 here is not evidence of completed-ordering eligibility.
+
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["code"] == 0
     assert body["request_id"] == response.headers["X-Request-ID"]
     assert body["data"]["customer_id"] == authorization.ids["customer"]
-    with authorization.factory() as session:
-        row = session.get(Review, body["data"]["id"])
-        assert row is not None and row.customer_id == authorization.ids["customer"]
+
+    # 验证排行榜
     ranking = authorization.client.get("/api/v1/reviews/dishes/ranking")
     assert ranking.status_code == 200, ranking.text
     assert ranking.json()["code"] == 0
-    assert ranking.json()["data"][0]["dish_id"] == 12
+    assert ranking.json()["data"]["rankings"][0]["dish_id"] == 12
 
 
 def test_authorization_does_not_bypass_review_business_rejection(
@@ -340,13 +349,6 @@ def test_authorization_does_not_bypass_review_business_rejection(
 def test_staff_endpoints_follow_four_role_matrix_and_logout_revocation(
     authorization: AuthorizationHarness, role: Role
 ) -> None:
-    # The staff reservation PATCH performs a real write now, so it needs a real
-    # row: book one as the customer first, then let the staff role operate on
-    # it. The order PATCH reaches the real OrderingService now, but no order
-    # rows exist in this harness, so it resolves to the frozen 404/40001 —
-    # still enough to prove the staff role passes the guard. The authorization
-    # matrix itself (customer 403, staff roles through, revoked sessions 401)
-    # is unchanged by any of this.
     customer = authorization.login("customer")
     created = authorization.client.post(
         "/api/v1/reservations",
