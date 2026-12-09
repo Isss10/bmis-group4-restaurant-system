@@ -1,4 +1,3 @@
-Set-Content -Path "src\presentation\api\routers\review.py" -Encoding utf8 -Value @'
 from datetime import datetime
 from typing import Annotated, Any
 
@@ -95,7 +94,6 @@ def get_dish_bayesian_ranking(
     }
 
 
-# --- Moderation Endpoints ---
 @router.get("/moderation", response_model=list[ModerationListResponse])
 def list_pending_moderations(
     request: Request,
@@ -136,4 +134,3 @@ def moderate_review(
     if not moderation:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
     return moderation
-'@
