@@ -55,7 +55,6 @@ def update_dish_bayesian_stats(db: Session, dish_id: int) -> None:
 
 
 def submit_review(db: Session, payload: ReviewCreate) -> Review:
-    # FR-REV-01 Strict validation
     valid_order = (
         db.query(Order)
         .join(OrderItem, Order.id == OrderItem.order_id)

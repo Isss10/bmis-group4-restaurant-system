@@ -1,4 +1,7 @@
+"""Shared pytest fixtures."""
+
 # ruff: noqa: E402
+
 from __future__ import annotations
 
 import os
@@ -7,7 +10,6 @@ from collections.abc import Generator
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.functions import now
 
@@ -38,7 +40,10 @@ os.environ.setdefault("APP_JWT_SECRET_KEY", secrets.token_urlsafe(48))
 os.environ.setdefault("APP_DB_NAME", "restaurant_test")
 os.environ.setdefault("APP_CORS_ORIGINS", "http://localhost:5173")
 
+from fastapi.testclient import TestClient
+
 from src.common.config import Settings, get_settings
+from src.common.security import Role, create_access_token
 from src.presentation.api.main import create_app
 
 
@@ -63,3 +68,58 @@ def app(settings: Settings) -> Any:
 def client(app: Any) -> Generator[TestClient, None, None]:
     with TestClient(app, raise_server_exceptions=False) as test_client:
         yield test_client
+
+
+def _make_token(role: Role, user_id: str = "1") -> str:
+    return create_access_token(user_id=user_id, role=role).access_token
+
+
+@pytest.fixture
+def customer_token() -> str:
+    return _make_token(Role.CUSTOMER)
+
+
+@pytest.fixture
+def waiter_token() -> str:
+    return _make_token(Role.WAITER, user_id="101")
+
+
+@pytest.fixture
+def manager_token() -> str:
+    return _make_token(Role.MANAGER, user_id="201")
+
+
+@pytest.fixture
+def admin_token() -> str:
+    return _make_token(Role.ADMIN, user_id="901")
+
+
+@pytest.fixture
+def auth_headers() -> Any:
+    def _build(role: Role, user_id: str = "1") -> dict[str, str]:
+        return {"Authorization": f"Bearer {_make_token(role, user_id)}"}
+
+    return _build
+
+
+@pytest.fixture
+def db_session() -> Generator[Any, None, None]:
+    if not os.environ.get("APP_DB_HOST"):
+        pytest.skip("Integration test requires MySQL.")
+
+    from sqlalchemy.orm import Session
+
+    from src.data.database import Base, get_engine, get_session_factory
+
+    engine = get_engine()
+    Base.metadata.create_all(engine)
+    factory = get_session_factory()
+    session: Session = factory()
+    try:
+        yield session
+    finally:
+        session.close()
+        Base.metadata.drop_all(engine)
+        from src.data.database import reset_engine
+
+        reset_engine()
