@@ -35,8 +35,7 @@ from src.common.audit import (
     AuditLog,
 )
 
-_ORDERS_DDL = text(
-    """
+_ORDERS_DDL = text("""
     CREATE TABLE orders (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         reservation_id INTEGER,
@@ -46,8 +45,7 @@ _ORDERS_DDL = text(
         status VARCHAR(20),
         created_at DATETIME
     )
-    """
-)
+    """)
 
 
 @pytest.fixture
