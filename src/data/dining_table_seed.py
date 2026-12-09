@@ -1,5 +1,6 @@
-from data.database import get_session_factory
-from data.models.dining_table import DiningTable
+from src.data.database import get_session_factory
+from src.config.settings import get_settings
+from src.data.models.dining_table import DiningTable
 
 def seed_dining_tables():
     settings = get_settings()
@@ -20,6 +21,3 @@ def seed_dining_tables():
     db.commit()
     db.close()
     print("✅ dining_tables seed data inserted finished")
-
-if __name__ == "__main__":
-    seed_dining_tables()
