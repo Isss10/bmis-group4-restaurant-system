@@ -12,6 +12,7 @@ from src.application.ordering.models import (
     normalize_order_status,
 )
 from src.application.reservation.service import ReservationService
+from src.common.audit import ACTION_ORDER_STATUS_CHANGED, record_audit
 from src.common.errors import (
     ApiError,
     ErrorCode,
@@ -130,6 +131,24 @@ class OrderingService:
         if status not in ALLOWED_TRANSITIONS[current]:
             raise illegal_transition(f"{current.value} -> {status.value}")
         row.status = status.value
+        # A09: the actor triple is already threaded through this call chain, so
+        # the audit row costs nothing extra. Without it, PATCH
+        # /api/v1/staff/orders/{id} changed state with no trail while the
+        # loyalty points it awards *were* audited — the side effect recorded,
+        # the cause not. Appended inside the caller's transaction, so an audit
+        # failure rolls the status change back rather than logging a change
+        # that never happened.
+        record_audit(
+            db,
+            action=ACTION_ORDER_STATUS_CHANGED,
+            entity_type="Order",
+            entity_id=row.id,
+            actor_id=actor_id,
+            actor_role=actor_role,
+            before={"status": current.value},
+            after={"status": status.value},
+            request_id=request_id,
+        )
         db.flush()
         if status == OrderStatus.COMPLETED and row.user_id is not None:
             LoyaltyService(db).award_completed_order(

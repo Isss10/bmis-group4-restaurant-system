@@ -69,7 +69,7 @@ def main() -> int:
     for name in names:
         try:
             importlib.import_module(name)
-        except Exception as exc:  # noqa: BLE001 - every failure must be reported
+        except Exception as exc:
             failures.append((name, exc))
         else:
             imported.append(name)

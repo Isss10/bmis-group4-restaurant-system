@@ -1,0 +1,161 @@
+{
+  "checks": {
+    "POST /api/v1/auth/register": true,
+    "POST /api/v1/auth/login": true,
+    "POST /api/v1/auth/refresh": true,
+    "POST /api/v1/auth/logout": true,
+    "POST /api/v1/users": true,
+    "PATCH /api/v1/users/{id}/role": true,
+    "PATCH /api/v1/users/{id}/status": true,
+    "GET /api/v1/reservations": true,
+    "GET /api/v1/reservations/availability": true,
+    "POST /api/v1/reservations/{id}/confirm": true,
+    "PATCH /api/v1/reservations/{id}/status": true,
+    "POST /api/v1/reservations/expire-holds": true,
+    "GET /api/v1/orders/menu": true,
+    "GET /api/v1/orders/menu/{id}": false,
+    "POST /api/v1/orders": true,
+    "GET /api/v1/orders/{id}": true,
+    "PATCH /api/v1/orders/{id}/status": false,
+    "GET /api/v1/staff/reservations": true,
+    "PATCH /api/v1/staff/reservations/{id}": true,
+    "GET /api/v1/staff/orders": true,
+    "PATCH /api/v1/staff/orders/{id}": true,
+    "GET /api/v1/reviews": false,
+    "GET /api/v1/reviews/moderation": false,
+    "PATCH /api/v1/reviews/{id}/moderation": false,
+    "GET /api/v1/analytics/summary": true,
+    "GET /api/v1/analytics/revenue": true,
+    "GET /api/v1/analytics/table-turnover": true,
+    "GET /api/v1/analytics/demand-heatmap": true,
+    "GET /api/v1/analytics/no-show-rate": true,
+    "GET /api/v1/analytics/recommendations": false,
+    "GET /api/v1/membership/me": true,
+    "GET /api/v1/membership/points": true,
+    "POST /api/v1/membership/points/redeem": true,
+    "GET /api/v1/membership/tiers": true,
+    "POST /api/v1/membership/tiers": true,
+    "GET /api/v1/membership/coupons": true,
+    "POST /api/v1/membership/coupons": true,
+    "POST /api/v1/membership/coupons/issue": true,
+    "POST /api/v1/membership/coupons/quote": true,
+    "POST /api/v1/membership/coupons/redeem": true,
+    "POST /api/v1/membership/admin/points/adjust": true,
+    "POST /api/v1/membership/admin/points/expire": true,
+    "POST /api/v1/membership/events/orders/{id}/completed": true,
+    "login and identity": true,
+    "second booking conflicts": true,
+    "reservation visible to staff": true,
+    "analytics anonymous HTTP 401 code 30001": true,
+    "analytics customer HTTP 403 code 30003": true,
+    "analytics waiter HTTP 403 code 30003": true,
+    "analytics manager HTTP 200 code 0": true,
+    "analytics admin HTTP 200 code 0": true,
+    "server prices order": true,
+    "completed member order earns points": true,
+    "completion replay preserves balance": true,
+    "analytics reflects completed sale": true,
+    "membership replay preserves sales totals": true,
+    "completed order review": true,
+    "review ranking envelope timestamp": false,
+    "unmoderated rating excluded from public ranking": false
+  },
+  "timings_ms_p50_p95": {
+    "identity/1": [
+      8.87,
+      10.68
+    ],
+    "membership/1": [
+      15.19,
+      21.83
+    ],
+    "menu/1": [
+      7.59,
+      9.26
+    ],
+    "order/1": [
+      10.04,
+      10.59
+    ],
+    "staff/reservations/1": [
+      10.23,
+      10.97
+    ],
+    "staff/orders/1": [
+      10.67,
+      11.63
+    ],
+    "ranking/1": [
+      9.15,
+      10.28
+    ],
+    "analytics/1": [
+      19.39,
+      21.23
+    ],
+    "identity/100": [
+      13.23,
+      19.56
+    ],
+    "membership/100": [
+      18.08,
+      69.16
+    ],
+    "menu/100": [
+      8.34,
+      9.24
+    ],
+    "order/100": [
+      12.69,
+      18.53
+    ],
+    "staff/reservations/100": [
+      10.49,
+      11.81
+    ],
+    "staff/orders/100": [
+      13.01,
+      13.76
+    ],
+    "ranking/100": [
+      9.56,
+      10.3
+    ],
+    "analytics/100": [
+      21.28,
+      25.43
+    ]
+  },
+  "observed": {
+    "duplicate_http": 409,
+    "points": 5,
+    "analytics_before": {
+      "total_revenue": 0.0,
+      "total_orders": 0,
+      "total_reservations": 0,
+      "avg_turnover": null,
+      "noshow_rate": null,
+      "availability": {
+        "revenue": true,
+        "orders": true,
+        "table_turnover": false,
+        "demand_heatmap": true,
+        "no_show_rate": true
+      }
+    },
+    "analytics_after": {
+      "total_revenue": 50.0,
+      "total_orders": 1,
+      "total_reservations": 0,
+      "avg_turnover": null,
+      "noshow_rate": null,
+      "availability": {
+        "revenue": true,
+        "orders": true,
+        "table_turnover": false,
+        "demand_heatmap": true,
+        "no_show_rate": true
+      }
+    }
+  }
+}
