@@ -1,3 +1,4 @@
+Set-Content -Path "src\presentation\api\routers\review.py" -Encoding utf8 -Value @'
 from datetime import datetime
 from typing import Annotated, Any
 
@@ -130,8 +131,9 @@ def moderate_review(
         staff_id,
         payload.reason,
         actor_role=str(staff_role),
-        request_id=req_id,  # <--- 把 request_id 传进去
+        request_id=req_id,
     )
     if not moderation:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
     return moderation
+'@
