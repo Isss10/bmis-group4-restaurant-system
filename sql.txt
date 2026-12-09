@@ -1,0 +1,29 @@
+CREATE TABLE dining_tables (
+    id INTEGER NOT NULL,
+    table_no VARCHAR(20) NOT NULL,
+    zone VARCHAR(50),
+    seats INTEGER NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    CONSTRAINT pk_dining_tables PRIMARY KEY (id),
+    CONSTRAINT uq_dining_tables_table_no UNIQUE (table_no)
+);
+
+INSERT INTO dining_tables (zone, table_no, seats, status)
+VALUES
+('A', 'A01', 4, 'available'),
+('A', 'A02', 6, 'available'),
+('B', 'B01', 2, 'available');
+字段说明：
+
+- `id`：主键
+- `table_no`：桌号，唯一约束
+- `zone`：区域字段
+- `seats`：座位数
+- `status`：桌位状态
+
+备注：DiningTable 模型可独立正常加载；目前项目全局模型扫描受其他模块报错阻塞，暂时无法使用项目自带 alembic 统一迁移。先提供建表 SQL 和 seed 测试数据，等其他模块修复完成后再统一跑迁移。
+
+统计口径说明：
+
+- 桌位总数：统计表内所有有效餐桌记录（按 table_no 去重）
+- 区域统计：按 zone 分组统计
