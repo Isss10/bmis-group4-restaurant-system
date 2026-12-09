@@ -3,7 +3,8 @@
 This record supplies Member10's evidence for DDL tasks 1, 3, 10, 16 and 18.
 The 5 December acceptance used main at `3de1a77` (PR #54). The 8 December
 T9b retest used main at `656fa6c` (PR #66), after the Member10 tests and
-report changes merged in [PR #60](https://github.com/Isss10/bmis-group4-restaurant-system/pull/60).
+report changes merged in [PR #48](https://github.com/Isss10/bmis-group4-restaurant-system/pull/48)
+and [PR #60](https://github.com/Isss10/bmis-group4-restaurant-system/pull/60).
 [Requirements](../report/02-requirements.md) ·
 [Membership implementation](../report/08-implementation-membership.md)
 
@@ -32,8 +33,9 @@ the customer cannot complete the order as staff, and a repeated completion
 does not award points again. The earnings audit records the staff identity and
 the completion request ID.
 
-The tier test checks the three spend thresholds (¥500, ¥2,000 and ¥5,000), one
-cent below each threshold, and all four seeded discounts (0%, 2%, 5% and 8%).
+The four seeded tiers start at ¥0, ¥500, ¥2,000 and ¥5,000, with discounts of
+0%, 2%, 5% and 8% respectively. The tier test checks the three upgrade
+thresholds at the exact amount and one cent below.
 The 18 targeted tests passed, including the existing loyalty API and service
 cases for expiration, redemption and coupon rules.
 
@@ -71,7 +73,15 @@ The account failure case checks that an audit-write failure rolls back the
 account change and session revocation. Staff completion supplies the actor
 and request ID to the points-award audit.
 
-For the shared Chapter 11 result, M1 consolidates the module evidence with M4.
-Staff-side reservation actor and request metadata remain with M2/M3, general
-order-status audit coverage with M3/M5, and moderation audit coverage with M9.
-Those cross-module items are outside this membership retest.
+## 9 December closeout
+
+On main at `73d61bc` (PR #74), all 240 Member10 tests above passed again.
+The scoped Bandit scan found zero medium or high findings. The migration
+head remains `e72085d06f5b`. The [main CI run](https://github.com/Isss10/bmis-group4-restaurant-system/actions/runs/48296025503)
+passed all nine checks, including the frontend gate pointed at the current app.
+
+For the shared Chapter 11 result, M1 can use this evidence alongside the
+[repository-wide OWASP update](../design/OWASP_TOP10_HARDENING.md) from
+[PR #68](https://github.com/Isss10/bmis-group4-restaurant-system/pull/68).
+That update covers order-state and moderation audit changes. The staff
+reservation endpoint's actor and request ID still need confirmation by M2/M3.
