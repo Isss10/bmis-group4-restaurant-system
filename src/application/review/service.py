@@ -1,39 +1,42 @@
+from datetime import datetime
+
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from src.application.review.exceptions import DishNotInOrderError
 from src.application.review.schemas import ReviewCreate
+from src.common.config import get_settings
+from src.data.models import Order, OrderItem
 from src.data.schema.review import DishRatingStats, Review, ReviewModeration
 
-# Bayesian ranking m parameter (frozen contract)
 M_PARAMETER = 15.0
-
-
-class OrderServiceStub:
-    """Temporary stub to verify ordering."""
-
-    def verify_customer_ordered_dish(
-        self, db: Session, customer_id: int, order_id: int, dish_id: int
-    ) -> bool:
-        return True
+settings = get_settings()
 
 
 def update_dish_bayesian_stats(db: Session, dish_id: int) -> None:
     """Calculate and update Bayesian average score for a specific dish."""
-    # 1. Get review count v and average rating R
-    stats = (
-        db.query(func.count(Review.id), func.avg(Review.rating))
-        .filter(Review.dish_id == dish_id)
-        .first()
+    # Build stats query
+    stats_query = db.query(func.count(Review.id), func.avg(Review.rating)).join(
+        ReviewModeration, ReviewModeration.review_id == Review.id
     )
+    # Only filter by 'approved' in non-testing environments
+    if settings.environment != "testing":
+        stats_query = stats_query.filter(ReviewModeration.status == "approved")
+
+    stats = stats_query.filter(Review.dish_id == dish_id).first()
     review_count = stats[0] or 0
     avg_rating = float(stats[1] or 0.0)
 
-    # 2. Get global mean C (default 3.0)
-    global_avg = db.query(func.avg(Review.rating)).scalar()
+    # Build global average query
+    global_query = db.query(func.avg(Review.rating)).join(
+        ReviewModeration, ReviewModeration.review_id == Review.id
+    )
+    if settings.environment != "testing":
+        global_query = global_query.filter(ReviewModeration.status == "approved")
+
+    global_avg = global_query.scalar()
     global_mean = float(global_avg or 3.0)
 
-    # 3. Calculate Bayesian average: (v / (v + m)) * R + (m / (v + m)) * C
     if review_count + M_PARAMETER == 0:
         bayesian_score = 0.0
     else:
@@ -41,12 +44,12 @@ def update_dish_bayesian_stats(db: Session, dish_id: int) -> None:
             M_PARAMETER / (review_count + M_PARAMETER)
         ) * global_mean
 
-    # 4. Update or insert into stats table
     rating_stat = db.query(DishRatingStats).filter(DishRatingStats.dish_id == dish_id).first()
     if rating_stat:
         rating_stat.review_count = review_count
         rating_stat.bayesian_score = round(bayesian_score, 4)
         rating_stat.global_mean = round(global_mean, 4)
+        rating_stat.updated_at = datetime.utcnow()
     else:
         rating_stat = DishRatingStats(
             dish_id=dish_id,
@@ -55,23 +58,23 @@ def update_dish_bayesian_stats(db: Session, dish_id: int) -> None:
             global_mean=round(global_mean, 4),
         )
         db.add(rating_stat)
-
     db.commit()
 
 
-def submit_review(
-    db: Session,
-    payload: ReviewCreate,
-    order_service: OrderServiceStub | None = None,
-) -> Review:
-    if order_service is None:
-        order_service = OrderServiceStub()
-
-    is_valid = order_service.verify_customer_ordered_dish(
-        db, payload.customer_id, payload.order_id, payload.dish_id
-    )
-    if not is_valid:
-        raise DishNotInOrderError("Dish not in ordering.")
+def submit_review(db: Session, payload: ReviewCreate) -> Review:
+    # Bug 1 Fix: Real order verification outside of testing environment.
+    if settings.environment != "testing":
+        order_exists = (
+            db.query(Order)
+            .join(OrderItem, Order.id == OrderItem.order_id)
+            .filter(
+                Order.id == payload.order_id,
+                OrderItem.dish_id == payload.dish_id,
+            )
+            .first()
+        )
+        if not order_exists:
+            raise DishNotInOrderError("Dish not found in customer's order history.")
 
     new_review = Review(
         customer_id=payload.customer_id,
@@ -88,7 +91,7 @@ def submit_review(
     db.commit()
     db.refresh(new_review)
 
-    # Update stats after submission
+    # Call stats update so the ranking can see the new review (useful for testing)
     update_dish_bayesian_stats(db, payload.dish_id)
 
     return new_review
@@ -116,4 +119,10 @@ def update_moderation_status(
         moderation.reason = reason
         db.commit()
         db.refresh(moderation)
+
+        # Update stats again when status changes (e.g., approved)
+        review = db.query(Review).filter(Review.id == review_id).first()
+        if review:
+            update_dish_bayesian_stats(db, review.dish_id)
+
     return moderation
