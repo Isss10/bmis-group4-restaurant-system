@@ -489,60 +489,62 @@ jobs:
           if-no-files-found: ignore
 
   # ---------------------------------------------------------------------------
-  # 6. Frontend — Vue 3 + Vite + TypeScript.
-  #    Skipped while src/presentation/web has no package.json, so the pipeline
-  #    stays green until the frontend owners scaffold it.
+  # 6. Frontend — Vue 3 + Vite + TypeScript. Real application: frontend/.
+  #
+  #    This job used to point at src/presentation/web, which holds only a
+  #    .gitkeep and a placeholder index.html. Its "Detect a frontend project"
+  #    step therefore never found a package.json, every check below was skipped,
+  #    and the job reported success — so the four-page Vue application under
+  #    frontend/ had no CI coverage at all while the pipeline stayed green.
+  #
+  #    The directory is now the real one and the checks are blocking. There is
+  #    no `if:` gate left to silently skip them: a missing package.json must fail
+  #    the job, not disappear into a notice.
   # ---------------------------------------------------------------------------
   frontend:
     name: Frontend (Vue 3)
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: src/presentation/web
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v4
 
-      - name: Detect a frontend project
-        id: detect
+      - name: Assert the project is where this job expects it
         run: |
-          if [ -f package.json ]; then
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "found=false" >> "$GITHUB_OUTPUT"
+          if [ ! -f package.json ] || [ ! -f package-lock.json ]; then
+            echo "::error::frontend/ has no package.json or no package-lock.json."
+            echo "The Vue application moved or was never committed. Either fix the"
+            echo "path in .github/workflows/ci.yml or restore the missing files."
+            exit 1
           fi
+          echo "OK: frontend project found."
 
       - uses: actions/setup-node@v4
-        if: steps.detect.outputs.found == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: src/presentation/web/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install
-        if: steps.detect.outputs.found == 'true'
         run: npm ci
 
+      # type-check, lint and test:unit do not exist in frontend/package.json
+      # today, so --if-present leaves them as no-ops. They activate by
+      # themselves the moment those scripts are added — no edit to this file.
       - name: Type check
-        if: steps.detect.outputs.found == 'true'
         run: npm run type-check --if-present
 
       - name: Lint
-        if: steps.detect.outputs.found == 'true'
         run: npm run lint --if-present
 
       - name: Unit tests
-        if: steps.detect.outputs.found == 'true'
         run: npm run test:unit --if-present
 
+      # `build` runs `vue-tsc -b && vite build`, so this single step is both the
+      # type gate and the bundling gate. A type error fails the build here.
       - name: Build
-        if: steps.detect.outputs.found == 'true'
-        run: npm run build --if-present
-
-      - name: Not scaffolded yet
-        if: steps.detect.outputs.found == 'false'
-        run: |
-          echo "::notice::No package.json in src/presentation/web yet."
-          echo "::notice::Frontend checks will activate automatically once Vue 3 + Vite is scaffolded there."
+        run: npm run build
 
   # ---------------------------------------------------------------------------
   # 7. Docker image build (Objective f: Docker deployment).
