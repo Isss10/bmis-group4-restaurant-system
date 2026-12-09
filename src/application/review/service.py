@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from src.application.review.exceptions import DishNotInOrderError
 from src.application.review.schemas import ReviewCreate
+from src.common.audit import ACTION_REVIEW_MODERATED, diff_dicts, record_audit
 from src.common.config import get_settings
 from src.data.models import Order, OrderItem
 from src.data.schema.review import DishRatingStats, Review, ReviewModeration
@@ -109,14 +110,40 @@ def get_pending_moderations(db: Session, skip: int = 0, limit: int = 50) -> list
 
 
 def update_moderation_status(
-    db: Session, review_id: int, status: str, staff_id: int, reason: str | None = None
+    db: Session,
+    review_id: int,
+    status: str,
+    staff_id: int,
+    reason: str | None = None,
+    *,
+    actor_role: str | None = None,
+    request_id: str | None = None,
 ) -> ReviewModeration | None:
     moderation = db.query(ReviewModeration).filter(ReviewModeration.review_id == review_id).first()
     if moderation:
+        before, after = diff_dicts(
+            {"status": moderation.status, "reason": moderation.reason},
+            {"status": status, "reason": reason},
+        )
         moderation.status = status
         moderation.moderated_by = staff_id
         moderation.moderated_at = func.now()
         moderation.reason = reason
+        # A09: moderating a review is a back-office decision other users see the
+        # consequence of (approved reviews go public, removed ones disappear).
+        # It is audited inside the same transaction as the change itself.
+        record_audit(
+            db,
+            action=ACTION_REVIEW_MODERATED,
+            entity_type="ReviewModeration",
+            entity_id=moderation.review_id,
+            actor_id=staff_id,
+            actor_role=actor_role,
+            before=before,
+            after=after,
+            request_id=request_id,
+            message=f"Review {moderation.review_id} moderation status set to {status}",
+        )
         db.commit()
         db.refresh(moderation)
 

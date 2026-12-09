@@ -5,7 +5,15 @@ Invariant: exactly one succeeds, N-1 receive a conflict,
 and the database holds exactly ONE reservation row afterwards.
 
 Skips itself when no real MySQL is configured (APP_DB_HOST).
-Requires the reservation booking endpoint from KEYING CHEN's module.
+
+The ``concurrency`` marker is what makes the CI job's
+``-m "integration or concurrency"`` selection actually collect this file.
+Without it pytest deselects all of it, the integration job reports "no tests
+collected", and Objective (d) is proven by nothing. Keep the marker.
+
+Books through the real endpoint (``POST /api/v1/reservations/book``) with a
+CUSTOMER token, so the assertion covers the whole stack: router → service →
+repository → MySQL unique index on ``active_slot_key``.
 """
 
 from __future__ import annotations
