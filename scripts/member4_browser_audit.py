@@ -1,3 +1,4 @@
+﻿# ruff: noqa: S101
 """Exercise the production Vue bundle and FastAPI on loopback using headless Chrome."""
 
 import json
@@ -9,8 +10,6 @@ from threading import Thread
 import uvicorn
 from fastapi.staticfiles import StaticFiles
 from playwright.sync_api import sync_playwright
-from sqlalchemy import select
-
 from scripts.member4_system_audit import (
     Dish,
     StaticPool,
@@ -21,6 +20,8 @@ from scripts.member4_system_audit import (
     import_all_models,
     sessionmaker,
 )
+from sqlalchemy import select
+
 from src.data.models.order import Order
 
 

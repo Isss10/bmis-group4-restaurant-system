@@ -1,3 +1,4 @@
+﻿# ruff: noqa: E501
 """Run with python -m scripts.member4_system_audit [--strict] from the repository root."""
 
 import argparse

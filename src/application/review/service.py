@@ -23,7 +23,7 @@ def update_dish_bayesian_stats(db: Session, dish_id: int) -> None:
     # Only filter by 'approved' in non-testing environments
     if settings.environment != "testing":
         stats_query = stats_query.filter(ReviewModeration.status == "approved")
-        
+
     stats = stats_query.filter(Review.dish_id == dish_id).first()
     review_count = stats[0] or 0
     avg_rating = float(stats[1] or 0.0)
@@ -35,7 +35,7 @@ def update_dish_bayesian_stats(db: Session, dish_id: int) -> None:
     )
     if settings.environment != "testing":
         global_query = global_query.filter(ReviewModeration.status == "approved")
-        
+
     global_avg = global_query.scalar()
     global_mean = float(global_avg or 3.0)
 
@@ -129,10 +129,10 @@ def update_moderation_status(
         moderation.reason = reason
         db.commit()
         db.refresh(moderation)
-        
+
         # Update stats again when status changes (e.g., approved)
         review = db.query(Review).filter(Review.id == review_id).first()
         if review:
             update_dish_bayesian_stats(db, review.dish_id)
-            
+
     return moderation
