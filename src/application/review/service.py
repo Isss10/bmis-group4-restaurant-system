@@ -55,17 +55,20 @@ def update_dish_bayesian_stats(db: Session, dish_id: int) -> None:
 
 
 def submit_review(db: Session, payload: ReviewCreate) -> Review:
-    order_exists = (
+    valid_order = (
         db.query(Order)
         .join(OrderItem, Order.id == OrderItem.order_id)
         .filter(
             Order.id == payload.order_id,
+            Order.user_id == str(payload.customer_id),
+            Order.status == "COMPLETED",
             OrderItem.dish_id == payload.dish_id,
         )
         .first()
     )
-    if not order_exists:
-        raise DishNotInOrderError("Dish not found in customer's order history.")
+
+    if not valid_order:
+        raise DishNotInOrderError("Dish not found, order not completed, or invalid identity.")
 
     new_review = Review(
         customer_id=payload.customer_id,
