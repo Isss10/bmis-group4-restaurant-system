@@ -40,8 +40,8 @@ async def test_order_persists_server_price_and_items(factory):
     with factory() as check:
         saved = check.get(Order, key)
         assert saved is not None and saved.user_id == "101"
-        assert saved.total_price == Decimal("37.05")
-        assert [(i.dish_id, i.quantity, i.price) for i in saved.items] == [
+        assert Decimal(str(saved.total_price)) == Decimal("37.05")
+        assert [(i.dish_id, i.quantity, Decimal(str(i.price))) for i in saved.items] == [
             (dish_id, 3, Decimal("12.35"))
         ]
 
