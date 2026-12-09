@@ -866,6 +866,31 @@
         "title": "MembershipSummaryOut",
         "type": "object"
       },
+      "ModerationUpdateRequest": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "pattern": "^(approved|hidden)$",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ModerationUpdateRequest",
+        "type": "object"
+      },
       "OrderCompletedIn": {
         "description": "Payload for the ordering -> loyalty integration boundary.",
         "properties": {
@@ -3870,6 +3895,129 @@
         },
         "summary": "Get Dish Bayesian Ranking",
         "tags": [
+          "review"
+        ]
+      }
+    },
+    "/api/v1/reviews/moderation": {
+      "get": {
+        "description": "Reviews awaiting a decision, oldest first.",
+        "operationId": "list_pending_moderations_api_v1_reviews_moderation_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "skip",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Skip",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Pending Moderations Api V1 Reviews Moderation Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Pending Moderations",
+        "tags": [
+          "review",
+          "review"
+        ]
+      }
+    },
+    "/api/v1/reviews/moderation/{review_id}": {
+      "patch": {
+        "description": "Approve or hide a review; the audit row commits with the change.",
+        "operationId": "moderate_review_api_v1_reviews_moderation__review_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "title": "Review Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModerationUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Moderate Review Api V1 Reviews Moderation  Review Id  Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Moderate Review",
+        "tags": [
+          "review",
           "review"
         ]
       }

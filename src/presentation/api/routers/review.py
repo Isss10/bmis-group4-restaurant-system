@@ -13,8 +13,13 @@ from src.common.config import get_settings
 from src.common.security import Role, get_current_token
 from src.data.database import get_db
 from src.data.schema.review import DishRatingStats
+from src.presentation.api.routers.moderation import router as moderation_router
 
 router = APIRouter()
+# Moderation is a nested resource of reviews (`/moderation`), so it is mounted
+# here rather than as a seventh top-level module: the module router table is a
+# frozen contract that three frontends depend on.
+router.include_router(moderation_router)
 settings = get_settings()
 
 # Disable rate limiting in testing environment

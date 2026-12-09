@@ -2,8 +2,9 @@
 
 **Scope:** backend `src/` and deployment `deploy/`.
 **Audience:** the group, and whoever assesses Objective (f).
-**Last verified:** 2026-12-08, against `main` at `656fa6c` (PRs #19–#66 merged
-since the previous revision; 33 commits behind this baseline).
+**Last verified:** 2026-12-09, against `main` at `656fa6c` plus the
+`docs/owasp-audit-recheck-1208` branch (which closed the two A09 gaps recorded
+in the 2026-12-08 revision).
 
 Every row states **where the control lives** and **how it was verified**. The
 2026-12-08 revision did not carry any earlier claim forward: each row was
@@ -26,17 +27,17 @@ Anything that could not be verified says so.
 | A06 | Vulnerable & Outdated Components | ✅ Done | `pip-audit --strict` and Bandit blocking in CI on every pull request |
 | A07 | Identification & Authentication Failures | ✅ Done | Register/login **and** review submission are rate-limited (was ⚠️ — the one gap is now closed) |
 | A08 | Software & Data Integrity Failures | ✅ Done | Alembic-only migrations, real chain in CI against MySQL 8, drift guard, `openapi.json` re-exported today |
-| A09 | Security Logging & Alerting Failures | ⚠️ Partial | 14 call sites over membership **and** reservation; **order status and review moderation still write no audit row** |
+| A09 | Security Logging & Alerting Failures | ✅ Done | 16 call sites covering membership, reservation, **order status** and **review moderation** — every back-office mutation a staff token can reach now writes a row |
 | A10 | Server-Side Request Forgery | ➖ Not applicable | No outbound URL fetching anywhere in `src/` |
 
-**Net position:** 8 fully hardened (A01–A08), 1 partial with one named gap
-(A09), 1 not applicable (A10).
+**Net position:** all nine applicable categories hardened (A01–A09), 1 not
+applicable (A10).
 
-Movement since 2026-11-14: **A07 moved ⚠️ → ✅** (review rate limit landed),
-**A09 narrowed sharply** (reservation module wired: 4 more call sites; only
-order status and review moderation remain), **A08 hardened** (the stale
-`openapi.json` was re-exported and a marker defect that kept Objective (d) out
-of CI was fixed).
+Movement since 2026-11-14: **A07 moved ⚠️ → ✅** (review rate limit landed);
+**A09 moved ⚠️ → ✅** on 2026-12-09 — the two named gaps were closed rather than
+documented (see [A09](#a09--security-logging--alerting-failures-)); **A08
+hardened** (the stale `openapi.json` was re-exported and a marker defect that
+kept Objective (d) out of CI was fixed).
 
 ---
 
@@ -106,18 +107,20 @@ read-only leaderboard), and `/api/v1/analytics/recommendations/{customer_id}`
 > recommendation route also bare — all intentional. The earlier list was
 > describing an app that had not yet mounted the ordering router.
 
-**Unmounted dead code, worth knowing about.**
-`src/presentation/api/routers/admin_review.py` builds its actor from
-`get_current_staff_id()`, which returns a hardcoded `1  # Mock Staff ID` — there
-is no token check at all. It is **not reachable**: `admin_review` does not
-appear in `main.py`'s `_MODULE_ROUTERS`, `git grep admin_review -- src` finds
-only the file itself, and the regenerated `openapi.json` contains no
-`/admin/...` path. It is a leftover from the moderation-queue prototype. It is
-**not** an exposure today, and it is **not** counted as a gap — but it is a
-loaded gun: mounting it as-is would publish unauthenticated review moderation.
-This revision did not delete it because the file belongs to the moderation
-owner's module; the recommendation is to delete it or wire it to
-`require_review_moderator()` before anyone mounts it.
+**Unmounted dead code — resolved 2026-12-09.** The old
+`src/presentation/api/routers/admin_review.py` built its actor from
+`get_current_staff_id()`, which returned a hardcoded `1  # Mock Staff ID` with no
+token check at all. It was never reachable (`_MODULE_ROUTERS` did not list it,
+and no `/admin/...` path appeared in the regenerated document), so it was never
+an exposure — but it was a loaded gun: mounting it as-is would have published
+unauthenticated review moderation.
+
+It is now gone. The queue lives in `routers/moderation.py` as a nested resource
+of the reviews module (`/api/v1/reviews/moderation`), guarded by
+`require_review_moderator()` (waiter / manager / admin), with the actor taken
+from the verified token and every state change audited (see
+[A09](#a09--security-logging--alerting-failures-)). The unauthenticated
+operation set is unchanged at 10 — the fix added reach, not exposure.
 
 ---
 
@@ -357,7 +360,7 @@ detection (membership module), and `ACTION_LOGIN_FAILURE` available for audit.
 
 ---
 
-## A09 — Security Logging & Alerting Failures ⚠️
+## A09 — Security Logging & Alerting Failures ✅
 
 **What exists**
 
@@ -386,16 +389,18 @@ status last Tuesday?" needs rows that survive restarts.
 - Every row is mirrored to the application log with `request_id`.
 - Read-only operations are deliberately **not** audited.
 
-**The gap — narrowed hard, but still open**
+**Where the rows come from**
 
-`git grep -n "record_audit(" -- src` at `656fa6c` finds **14 real call sites**
-outside `audit.py` itself, up from 2 at the previous revision:
+`git grep -n "record_audit(" -- src` finds **16 real call sites** outside
+`audit.py` itself:
 
 | Module | Call sites | Actions written |
 |---|---|---|
 | `src/application/membership/service.py` | 2 | `ACTION_USER_ROLE_CHANGED`, `user.status_changed` |
 | `src/application/membership/loyalty.py` | 8 | `ACTION_POINTS_EARNED`, `_REDEEMED`, `_ADJUSTED`, `_EXPIRED`, `ACTION_COUPON_REDEEMED`, `_CREATED`, `_ISSUED`, `ACTION_TIER_CONFIGURED` |
 | `src/application/reservation/repository.py` | 4 | `ACTION_RESERVATION_CREATED` (×2 paths), `ACTION_SEAT_HOLD_EXPIRED`, and the status-change path (below) |
+| `src/application/ordering/ordering_service.py` | 1 | `ACTION_ORDER_STATUS_CHANGED` — **added 2026-12-09** |
+| `src/application/review/service.py` | 1 | `ACTION_REVIEW_MODERATED` — **added 2026-12-09** |
 
 The reservation status path deserves a note because it is easy to miss: the
 literal string `record_audit(` appears once in `update_status()`
@@ -405,39 +410,66 @@ literal string `record_audit(` appears once in `update_status()`
 `ACTION_RESERVATION_STATUS_CHANGED` — and `expire_stale_holds()` reaches it with
 `audit_action=ACTION_SEAT_HOLD_EXPIRED`. The before/after pair comes from
 `diff_dicts(self._snapshot(row_before), self._snapshot(row_after))`, so
-snapshots are real, not decorative. The reservation module is **done**.
+snapshots are real, not decorative.
 
-What remains:
+**The two gaps, and how they were closed**
 
-| Mutation | Constant exists? | Wired? | Where it would go |
-|---|---|---|---|
-| order status change | `ACTION_ORDER_STATUS_CHANGED` | ❌ not called | `ordering_service.py: set_order_status()` |
-| review moderation | `ACTION_REVIEW_MODERATED` | ❌ not called | no reachable handler (see A01 dead code) |
+The 2026-12-08 revision recorded two un-audited mutations. Both were **fixed**
+on 2026-12-09 rather than carried forward as documentation debt.
 
-**Order status is the one real hole.** `src/application/ordering/ordering_service.py`'s
-`set_order_status()` takes `actor_id`, `actor_role` and `request_id` — the full
-`AuditContext` vocabulary — but never calls `record_audit`. It locks the row
-(`with_for_update()`), validates the transition, writes the new status, flushes,
-and on `COMPLETED` awards loyalty points (which *are* audited). So the
-**loyalty side-effect is audited while the status change that caused it is
-not**. `PATCH /api/v1/staff/orders/{order_id}` is reachable and guarded by
-`require_staff()`, so this is a live, authenticated back-office mutation with no
-audit row. The actor triple is already threaded through the call chain, which
-makes the fix a genuine one-liner at the `db.flush()` site — the previous
-revision's estimate that it would need "connecting them to real services" is
-**no longer accurate**: the service is real, only the audit call is missing.
+*Gap 1 — order status.* `set_order_status()` already received `actor_id`,
+`actor_role` and `request_id` but never called `record_audit`, so
+`PATCH /api/v1/staff/orders/{order_id}` mutated state with no trail while the
+loyalty points it awarded *were* audited. The call now sits between the
+state-machine check and the existing `db.flush()`, and records the before/after
+status pair:
 
-**Review moderation cannot be audited because it cannot be reached** — the only
-handler is the unmounted `admin_review.py` (see A01). Counting it as an
-un-audited mutation would be misleading; the correct statement is that the
-moderation feature has no live endpoint. Whichever owner wires it must add
-`record_audit(..., action=ACTION_REVIEW_MODERATED)` in the same commit, or the
-endpoint ships without a trail on day one.
+```python
+# src/application/ordering/ordering_service.py, set_order_status()
+record_audit(
+    db,
+    action=ACTION_ORDER_STATUS_CHANGED,
+    entity_type="Order",
+    entity_id=row.id,
+    actor_id=actor_id,
+    actor_role=actor_role,
+    before={"status": current.value},
+    after={"status": status.value},
+    request_id=request_id,
+)
+```
+
+Its position matters. The audit call comes **after** the `ALLOWED_TRANSITIONS`
+check, so a refused transition leaves no row: recording a change that was
+rejected would be worse than recording nothing. Because `record_audit` appends
+inside the caller's transaction without committing, a failure to write the audit
+row rolls the status change back with it.
+
+*Gap 2 — review moderation.* The old `admin_review.py` was, at the same time,
+**unmounted** (so unreachable) and **unauthenticated** (`get_current_staff_id()`
+returned a hardcoded `1`). Mounting it unchanged would have credited every
+moderation decision to user #1, so it was not simply left alone: the queue is now
+a nested resource of the reviews module (`/api/v1/reviews/moderation`),
+guarded by `require_review_moderator()` — waiter / manager / admin — and
+`update_moderation_status()` writes `ACTION_REVIEW_MODERATED` with the moderator
+from the token as the actor, plus the before/after of `status` and `reason`.
+
+It is declared as a nested resource rather than a seventh top-level module
+because the module router table is a **frozen contract** that three frontends
+and `tests/unit/test_router_registration.py` both pin; a seventh entry would be a
+contract change, not a bug fix. The old `admin_review.py` was deleted. Path
+count went 48 → 50, and the set of unauthenticated operations is unchanged at
+10 (all deliberate), so the change added reach with no new exposure.
+
+Both fixes are pinned by `tests/unit/test_backoffice_audit_coverage.py`,
+which asserts the action name, actor, request id and the before/after pair —
+not merely that some row exists. `test_illegal_transition_writes_no_audit_row`
+covers the negative case.
 
 The infrastructure is finished and unit-tested (30 tests in
 `tests/unit/test_audit.py`), and — importantly — `tests/integration/
-test_membership_mysql.py` now proves the negative case: an audit write that
-fails rolls the business change back (`test_audit_failure_rolls_back_user_and_
+test_membership_mysql.py` proves the negative case: an audit write that fails
+rolls the business change back (`test_audit_failure_rolls_back_user_and_
 session_revocation_in_mysql`, executed and passing on 2026-12-08).
 
 ---
@@ -505,18 +537,23 @@ project's Objective (d) claim is named after.
 
 ## Open gaps
 
-The list is down from four items to two. Ownership is recorded, not assigned by
-this revision.
+The list is down from four items to **two, both non-blocking**. The two that
+blocked the submission were fixed on 2026-12-09, not merely re-documented.
 
 | # | Gap | Blocks | Owner | Suggested target |
 |---|---|---|---|---|
-| 1 | **Order status changes write no audit row.** `set_order_status()` in `ordering_service.py` already receives `actor_id`/`actor_role`/`request_id` but never calls `record_audit`, so `PATCH /api/v1/staff/orders/{id}` mutates state with no trail — while the loyalty points it awards *are* audited. Fix is one call at the existing `db.flush()`. | A09, FR-XX-03 | M5/M2 (ordering) + M1 | before the submission deadline |
-| 2 | **Review moderation has no live endpoint and no audit wiring.** `admin_review.py` is unmounted and unauthenticated (hardcoded `staff_id = 1`). Either delete it, or mount it behind `require_review_moderator()` **and** add `record_audit(..., ACTION_REVIEW_MODERATED)` in the same commit. | A09, objective (c) moderation | moderation owner | before the submission deadline |
-| 3 | **`openapi.json` has no CI drift check.** Re-exported today, but nothing stops it going stale again; the previous staleness survived four PRs. Add a fresh-export diff to `hygiene`. | A08, FR-XX-04 | M1 | nice-to-have |
-| 4 | **No `v-html` sweep of the frontend.** Both clients grew; the XSS rule is documented but not enforced by any test or lint rule. | A03 (client side) | M5 | nice-to-have |
+| 1 | **`openapi.json` has no CI drift check.** Re-exported today, but nothing stops it going stale again; the previous staleness survived four PRs. Add a fresh-export diff to `hygiene`. | A08, FR-XX-04 | M1 | nice-to-have |
+| 2 | **No `v-html` sweep of the frontend.** Both clients grew; the XSS rule is documented but not enforced by any test or lint rule. | A03 (client side) | M5 | nice-to-have |
 
 **Closed since the previous revision:**
 
+- **Order status changes are audited (was gap 1).** `set_order_status()` now
+  writes `ACTION_ORDER_STATUS_CHANGED` with the before/after status pair, after
+  the transition check and inside the caller's transaction.
+- **Review moderation is mounted, authenticated and audited (was gap 2).** The
+  queue moved into `routers/moderation.py` as a nested resource of reviews,
+  behind `require_review_moderator()`; the unauthenticated prototype
+  `admin_review.py` was deleted.
 - **Review submission is rate-limited (was gap 1).** `review.py` now has its own
   `Limiter` and `@limiter.limit(settings.rate_limit_review)` (5/minute). A07
   moved ⚠️ → ✅.
@@ -574,16 +611,25 @@ print([p for p,v in d['paths'].items() for m in v.values() if 'security' not in 
 
 # A09 - does anything actually write an audit row?
 git grep -n "record_audit(" -- src
-# Expected at 656fa6c: 14 call sites - 2 in membership/service.py, 8 in
+# Expected: 16 call sites - 2 in membership/service.py, 8 in
 # membership/loyalty.py, 4 in reservation/repository.py (one of which is the
-# shared update_status() path serving every transition), plus the definition in
-# common/audit.py. NO hit in ordering/ordering_service.py - that is gap 1.
+# shared update_status() path serving every transition), 1 in
+# ordering/ordering_service.py (order status), 1 in review/service.py
+# (moderation), plus the definition in common/audit.py.
+# If either of the last two disappears, the corresponding gap is back.
 
-# A09 - is the un-audited mutation reachable?
-git grep -n "set_order_status" -- src
-# Expected at 656fa6c: the definition in ordering/ordering_service.py:116 and
-# the caller in staff_service.py:60 (the staff service layer that backs
-# PATCH /api/v1/staff/orders/{order_id}). Reachable => a real gap, not dead code.
+# A09 - the endpoints behind those two call sites must be authenticated
+python -c "import json,io; d=json.load(io.open('docs/api/openapi.json',encoding='utf-8')); \
+print(all('security' in d['paths'][p][m] for p,m in \
+[('/api/v1/reviews/moderation','get'),('/api/v1/reviews/moderation/{review_id}','patch'), \
+('/api/v1/staff/orders/{order_id}','patch')]))"
+# Expected: True. A moderation queue or order-status endpoint without a token
+# check is the A01 defect again.
+
+# A09 - both fixes are pinned by tests, including the negative cases
+pytest tests/unit/test_backoffice_audit_coverage.py -v
+# Expected: 9 passed. Covers the action name, actor, request id and the
+# before/after pair - and that a refused transition writes no row at all.
 
 # A08 - the archived API document vs the running app
 python scripts/export_openapi.py --output /tmp/openapi-check.json
