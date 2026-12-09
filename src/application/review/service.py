@@ -1,4 +1,4 @@
-﻿from datetime import datetime
+from datetime import datetime
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -16,9 +16,8 @@ settings = get_settings()
 def update_dish_bayesian_stats(db: Session, dish_id: int) -> None:
     """Calculate and update Bayesian average score for a specific dish."""
     # Build stats query
-    stats_query = (
-        db.query(func.count(Review.id), func.avg(Review.rating))
-        .join(ReviewModeration, ReviewModeration.review_id == Review.id)
+    stats_query = db.query(func.count(Review.id), func.avg(Review.rating)).join(
+        ReviewModeration, ReviewModeration.review_id == Review.id
     )
     # Only filter by 'approved' in non-testing environments
     if settings.environment != "testing":
@@ -29,9 +28,8 @@ def update_dish_bayesian_stats(db: Session, dish_id: int) -> None:
     avg_rating = float(stats[1] or 0.0)
 
     # Build global average query
-    global_query = (
-        db.query(func.avg(Review.rating))
-        .join(ReviewModeration, ReviewModeration.review_id == Review.id)
+    global_query = db.query(func.avg(Review.rating)).join(
+        ReviewModeration, ReviewModeration.review_id == Review.id
     )
     if settings.environment != "testing":
         global_query = global_query.filter(ReviewModeration.status == "approved")
@@ -42,13 +40,11 @@ def update_dish_bayesian_stats(db: Session, dish_id: int) -> None:
     if review_count + M_PARAMETER == 0:
         bayesian_score = 0.0
     else:
-        bayesian_score = (
-            review_count / (review_count + M_PARAMETER)
-        ) * avg_rating + (M_PARAMETER / (review_count + M_PARAMETER)) * global_mean
+        bayesian_score = (review_count / (review_count + M_PARAMETER)) * avg_rating + (
+            M_PARAMETER / (review_count + M_PARAMETER)
+        ) * global_mean
 
-    rating_stat = (
-        db.query(DishRatingStats).filter(DishRatingStats.dish_id == dish_id).first()
-    )
+    rating_stat = db.query(DishRatingStats).filter(DishRatingStats.dish_id == dish_id).first()
     if rating_stat:
         rating_stat.review_count = review_count
         rating_stat.bayesian_score = round(bayesian_score, 4)
@@ -102,9 +98,7 @@ def submit_review(db: Session, payload: ReviewCreate) -> Review:
 
 
 # --- Moderation Services ---
-def get_pending_moderations(
-    db: Session, skip: int = 0, limit: int = 50
-) -> list[ReviewModeration]:
+def get_pending_moderations(db: Session, skip: int = 0, limit: int = 50) -> list[ReviewModeration]:
     return (
         db.query(ReviewModeration)
         .filter(ReviewModeration.status == "pending")
@@ -117,11 +111,7 @@ def get_pending_moderations(
 def update_moderation_status(
     db: Session, review_id: int, status: str, staff_id: int, reason: str | None = None
 ) -> ReviewModeration | None:
-    moderation = (
-        db.query(ReviewModeration)
-        .filter(ReviewModeration.review_id == review_id)
-        .first()
-    )
+    moderation = db.query(ReviewModeration).filter(ReviewModeration.review_id == review_id).first()
     if moderation:
         moderation.status = status
         moderation.moderated_by = staff_id

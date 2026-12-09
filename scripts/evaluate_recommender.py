@@ -1,4 +1,5 @@
-﻿import random
+﻿# ruff: noqa: S311
+import random
 import sys
 from pathlib import Path
 
@@ -24,11 +25,8 @@ def run_offline_evaluation() -> None:
         p_at_k = evaluate_precision_at_k(recommended_dishes, actual_dishes, k)
         total_precision += p_at_k
 
-        # Added noqa: S311 to bypass non-cryptographic random warnings
-        actual_ratings = [random.uniform(1.0, 5.0) for _ in range(5)]  # noqa: S311
-        predicted_ratings = [
-            r + random.uniform(-1.0, 1.0) for r in actual_ratings  # noqa: S311
-        ]
+        actual_ratings = [random.uniform(1.0, 5.0) for _ in range(5)]
+        predicted_ratings = [r + random.uniform(-1.0, 1.0) for r in actual_ratings]
         mae = evaluate_mae(predicted_ratings, actual_ratings)
         total_mae += mae
 
