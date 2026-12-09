@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from src.application.review.exceptions import DishNotInOrderError
 from src.application.review.schemas import ReviewCreate
+from src.common.audit import ACTION_REVIEW_MODERATED, record_audit
 from src.data.models import Order, OrderItem
 from src.data.schema.review import DishRatingStats, Review, ReviewModeration
 
@@ -103,18 +104,39 @@ def update_moderation_status(
     staff_id: int,
     reason: str | None = None,
     actor_role: str | None = None,
-    request_id: str | None = None,  # <--- 加上这个参数
+    request_id: str | None = None,
 ) -> ReviewModeration | None:
     moderation = db.query(ReviewModeration).filter(ReviewModeration.review_id == review_id).first()
+
     if moderation:
+        old_status = moderation.status  # 记录旧状态用于审计
+
         moderation.status = status
         moderation.moderated_by = staff_id
         moderation.moderated_at = func.now()
         moderation.reason = reason
+
+        # ================= 写入审计日志 =================
+        record_audit(
+            db,
+            action=ACTION_REVIEW_MODERATED,
+            entity_type="review",
+            entity_id=str(review_id),
+            actor_id=str(staff_id),
+            actor_role=str(actor_role) if actor_role else None,
+            before={"status": old_status},
+            after={"status": status},
+            details={"reason": reason},
+            request_id=request_id,
+        )
+        # ================================================
+
         db.commit()
         db.refresh(moderation)
 
+        # 更新贝叶斯统计
         review = db.query(Review).filter(Review.id == review_id).first()
         if review:
             update_dish_bayesian_stats(db, review.dish_id)
+
     return moderation
