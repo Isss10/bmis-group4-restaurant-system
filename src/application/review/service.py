@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from src.application.review.exceptions import DishNotInOrderError
 from src.application.review.schemas import ReviewCreate
+from src.common.audit import ACTION_REVIEW_MODERATED, record_audit
 from src.data.models import Order, OrderItem
 from src.data.schema.review import DishRatingStats, Review, ReviewModeration
 
@@ -54,18 +55,21 @@ def update_dish_bayesian_stats(db: Session, dish_id: int) -> None:
 
 
 def submit_review(db: Session, payload: ReviewCreate) -> Review:
-    # 严格校验:所有环境均需校验订单，杜绝作弊
-    order_exists = (
+    # FR-REV-01 Strict validation
+    valid_order = (
         db.query(Order)
         .join(OrderItem, Order.id == OrderItem.order_id)
         .filter(
             Order.id == payload.order_id,
+            Order.user_id == str(payload.customer_id),
+            Order.status == "COMPLETED",
             OrderItem.dish_id == payload.dish_id,
         )
         .first()
     )
-    if not order_exists:
-        raise DishNotInOrderError("Dish not found in customer's order history.")
+
+    if not valid_order:
+        raise DishNotInOrderError("Dish not found, order not completed, or invalid identity.")
 
     new_review = Review(
         customer_id=payload.customer_id,
@@ -97,18 +101,43 @@ def get_pending_moderations(db: Session, skip: int = 0, limit: int = 50) -> list
 
 
 def update_moderation_status(
-    db: Session, review_id: int, status: str, staff_id: int, reason: str | None = None
+    db: Session,
+    review_id: int,
+    status: str,
+    staff_id: int,
+    reason: str | None = None,
+    actor_role: str | None = None,
+    request_id: str | None = None,
 ) -> ReviewModeration | None:
     moderation = db.query(ReviewModeration).filter(ReviewModeration.review_id == review_id).first()
+
     if moderation:
+        old_status = moderation.status
+        old_reason = moderation.reason
+
         moderation.status = status
         moderation.moderated_by = staff_id
         moderation.moderated_at = func.now()
         moderation.reason = reason
+
+        record_audit(
+            db,
+            action=ACTION_REVIEW_MODERATED,
+            entity_type="ReviewModeration",
+            entity_id=str(review_id),
+            actor_id=str(staff_id),
+            actor_role=str(actor_role) if actor_role else None,
+            before={"status": old_status, "reason": old_reason},
+            after={"status": status, "reason": reason},
+            details={"reason": reason},
+            request_id=request_id,
+        )
+
         db.commit()
         db.refresh(moderation)
 
         review = db.query(Review).filter(Review.id == review_id).first()
         if review:
             update_dish_bayesian_stats(db, review.dish_id)
+
     return moderation
