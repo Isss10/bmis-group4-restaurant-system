@@ -1,5 +1,6 @@
 from src.data.database import get_session_factory
 from src.data.models.dining_table import DiningTable
+from src.settings import get_settings
 
 def seed_dining_tables():
     settings = get_settings()
@@ -23,3 +24,4 @@ def seed_dining_tables():
 
 if __name__ == "_main__":
     seed_dining_tables()
+
