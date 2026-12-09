@@ -10,10 +10,13 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
-pytestmark = pytest.mark.skipif(
-    not os.getenv("APP_DB_HOST"),
-    reason="Set APP_DB_HOST to enable DB-backed integration tests.",
-)
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(
+        not os.getenv("APP_DB_HOST"),
+        reason="Set APP_DB_HOST to enable DB-backed integration tests.",
+    ),
+]
 
 
 @pytest.fixture(scope="module")
