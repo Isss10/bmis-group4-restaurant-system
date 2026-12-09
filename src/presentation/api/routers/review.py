@@ -8,12 +8,20 @@ from slowapi.util import get_remote_address
 from sqlalchemy.orm import Session
 
 from src.application.review.exceptions import DishNotInOrderError
-from src.application.review.schemas import ReviewCreate
-from src.application.review.service import submit_review
+from src.application.review.schemas import (
+    ModerationListResponse,
+    ModerationUpdateRequest,
+    ReviewCreate,
+)
+from src.application.review.service import (
+    get_pending_moderations,
+    submit_review,
+    update_moderation_status,
+)
 from src.common.config import get_settings
 from src.common.security import Role, get_current_token
 from src.data.database import get_db
-from src.data.schema.review import DishRatingStats
+from src.data.schema.review import DishRatingStats, ReviewModeration
 
 router = APIRouter()
 settings = get_settings()
@@ -75,7 +83,6 @@ def get_dish_bayesian_ranking(
     stats = (
         db.query(DishRatingStats).order_by(DishRatingStats.bayesian_score.desc()).limit(limit).all()
     )
-    # 修复 REV-03:添加有效 timestamp
     return {
         "code": 0,
         "message": "Success",
@@ -85,3 +92,29 @@ def get_dish_bayesian_ranking(
         },
         "request_id": getattr(request.state, "request_id", ""),
     }
+
+
+# --- Moderation Endpoints ---
+@router.get("/moderation", response_model=list[ModerationListResponse])
+def list_pending_moderations(
+    db: Annotated[Session, Depends(get_db)],
+    skip: int = 0,
+    limit: int = 50,
+) -> list[ReviewModeration]:
+    return get_pending_moderations(db, skip, limit)
+
+
+@router.patch("/moderation/{review_id}", response_model=ModerationListResponse)
+def moderate_review(
+    review_id: int,
+    payload: ModerationUpdateRequest,
+    db: Annotated[Session, Depends(get_db)],
+    staff_id: int = 1,  # Mock ID
+    staff_role: str = "ADMIN",  # Mock Role for audit test
+) -> ReviewModeration:
+    moderation = update_moderation_status(
+        db, review_id, payload.status, staff_id, payload.reason, actor_role=staff_role
+    )
+    if not moderation:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
+    return moderation

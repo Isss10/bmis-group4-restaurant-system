@@ -1,4 +1,5 @@
 """Shared pytest fixtures."""
+
 # ruff: noqa: E402
 
 from __future__ import annotations
@@ -27,12 +28,11 @@ from sqlalchemy.engine import Engine
 def _sqlite_concat(*args):
     return "".join(str(arg) for arg in args)
 
+
 @event.listens_for(Engine, "connect")
 def sqlite_concat_hack(dbapi_connection, connection_record):
     if isinstance(dbapi_connection, sqlite3.Connection):
-        dbapi_connection.create_function(
-            "CONCAT", -1, _sqlite_concat, deterministic=True
-        )
+        dbapi_connection.create_function("CONCAT", -1, _sqlite_concat, deterministic=True)
 
 
 os.environ.setdefault("APP_ENVIRONMENT", "testing")
@@ -98,6 +98,7 @@ def admin_token() -> str:
 def auth_headers() -> Any:
     def _build(role: Role, user_id: str = "1") -> dict[str, str]:
         return {"Authorization": f"Bearer {_make_token(role, user_id)}"}
+
     return _build
 
 
@@ -120,4 +121,5 @@ def db_session() -> Generator[Any, None, None]:
         session.close()
         Base.metadata.drop_all(engine)
         from src.data.database import reset_engine
+
         reset_engine()

@@ -97,7 +97,12 @@ def get_pending_moderations(db: Session, skip: int = 0, limit: int = 50) -> list
 
 
 def update_moderation_status(
-    db: Session, review_id: int, status: str, staff_id: int, reason: str | None = None
+    db: Session,
+    review_id: int,
+    status: str,
+    staff_id: int,
+    reason: str | None = None,
+    actor_role: str | None = None,  # <--- 加上这一行
 ) -> ReviewModeration | None:
     moderation = db.query(ReviewModeration).filter(ReviewModeration.review_id == review_id).first()
     if moderation:

@@ -1,4 +1,5 @@
 """FR-MEM-02 across mounted modules, using real login-issued sessions."""
+
 # ruff: noqa: E402
 
 from __future__ import annotations
