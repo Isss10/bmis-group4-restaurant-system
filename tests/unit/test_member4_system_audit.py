@@ -20,9 +20,8 @@ def test_member4_contract_and_system_regressions():
         text=True,
         timeout=120,
     )
-    assert (
-        completed.returncode == 0
-    ), f"Audit exited with {completed.returncode}:\n{completed.stderr[-4000:]}"
+    diagnostic = f"Audit exited with {completed.returncode}:\n{completed.stderr[-4000:]}"
+    assert completed.returncode == 0, diagnostic
     current = json.loads(completed.stdout)["checks"]
     assert set(baseline) <= set(current), "An existing contract or business probe was removed"
     regressions = [
