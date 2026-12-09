@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -7,22 +8,24 @@ from slowapi.util import get_remote_address
 from sqlalchemy.orm import Session
 
 from src.application.review.exceptions import DishNotInOrderError
-from src.application.review.schemas import ReviewCreate
-from src.application.review.service import submit_review
+from src.application.review.schemas import (
+    ModerationListResponse,
+    ModerationUpdateRequest,
+    ReviewCreate,
+)
+from src.application.review.service import (
+    get_pending_moderations,
+    submit_review,
+    update_moderation_status,
+)
 from src.common.config import get_settings
 from src.common.security import Role, get_current_token
 from src.data.database import get_db
-from src.data.schema.review import DishRatingStats
-from src.presentation.api.routers.moderation import router as moderation_router
+from src.data.schema.review import DishRatingStats, ReviewModeration
 
 router = APIRouter()
-# Moderation is a nested resource of reviews (`/moderation`), so it is mounted
-# here rather than as a seventh top-level module: the module router table is a
-# frozen contract that three frontends depend on.
-router.include_router(moderation_router)
 settings = get_settings()
 
-# Disable rate limiting in testing environment
 limiter = Limiter(
     key_func=get_remote_address,
     enabled=settings.rate_limit_enabled and settings.environment != "testing",
@@ -38,18 +41,15 @@ def create_review(
     db: Annotated[Session, Depends(get_db)],
     token_payload: Annotated[Any, Depends(get_current_token)],
 ) -> dict[str, Any]:
-    # Extract user role and subject (user ID) from the verified token
     user_role = token_payload.role
     user_id_str = token_payload.sub
     user_id = int(user_id_str) if user_id_str else None
 
-    # Reject if the user is not a customer
     if user_role != Role.CUSTOMER:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only customers can review",
         )
-    # Reject if the customer tries to spoof another customer's ID
     if user_id != payload.customer_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -58,11 +58,13 @@ def create_review(
 
     try:
         review = submit_review(db, payload)
-        # Return the standard envelope format expected by the API contract
         return {
             "code": 0,
             "message": "Success",
-            "data": jsonable_encoder(review),
+            "data": {
+                **jsonable_encoder(review),
+                "timestamp": datetime.utcnow().isoformat() + "Z",
+            },
             "request_id": getattr(request.state, "request_id", ""),
         }
     except DishNotInOrderError as e:
@@ -78,13 +80,57 @@ def get_dish_bayesian_ranking(
     db: Annotated[Session, Depends(get_db)],
     limit: int = 10,
 ) -> dict[str, Any]:
-    """Get dish ranking sorted by Bayesian average score descending."""
     stats = (
         db.query(DishRatingStats).order_by(DishRatingStats.bayesian_score.desc()).limit(limit).all()
     )
     return {
         "code": 0,
         "message": "Success",
-        "data": jsonable_encoder(stats),
+        "data": {
+            "rankings": jsonable_encoder(stats),
+            "timestamp": datetime.utcnow().isoformat() + "Z",
+        },
         "request_id": getattr(request.state, "request_id", ""),
     }
+
+
+@router.get("/moderation", response_model=list[ModerationListResponse])
+def list_pending_moderations(
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    token_payload: Annotated[Any, Depends(get_current_token)],
+    skip: int = 0,
+    limit: int = 50,
+) -> list[ReviewModeration]:
+    if token_payload.role == Role.CUSTOMER:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Staff only")
+    return get_pending_moderations(db, skip, limit)
+
+
+@router.patch("/moderation/{review_id}", response_model=ModerationListResponse)
+def moderate_review(
+    request: Request,
+    review_id: int,
+    payload: ModerationUpdateRequest,
+    db: Annotated[Session, Depends(get_db)],
+    token_payload: Annotated[Any, Depends(get_current_token)],
+) -> ReviewModeration:
+    if token_payload.role == Role.CUSTOMER:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Staff only")
+
+    staff_id = int(token_payload.sub) if token_payload.sub else 1
+    staff_role = token_payload.role
+    req_id = getattr(request.state, "request_id", "")
+
+    moderation = update_moderation_status(
+        db,
+        review_id,
+        payload.status,
+        staff_id,
+        payload.reason,
+        actor_role=str(staff_role),
+        request_id=req_id,
+    )
+    if not moderation:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
+    return moderation

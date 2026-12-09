@@ -1,4 +1,3 @@
-# ruff: noqa: E501
 """Run with python -m scripts.member4_system_audit [--strict] from the repository root."""
 
 import argparse
@@ -15,6 +14,7 @@ os.environ["APP_ENVIRONMENT"] = "testing"
 os.environ["APP_JWT_SECRET_KEY"] = secrets.token_urlsafe(48)
 
 from fastapi.testclient import TestClient
+from scripts.member4_review_checks import pending_score_excluded, ranking_rows
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -153,11 +153,13 @@ def audit(client, factory, password):
         json={"customer_id": 1, "dish_id": 1, "order_id": order_id, "rating": 5},
     )
     results["completed order review"] = review.status_code == 201
-    ranking = client.get("/api/v1/reviews/dishes/ranking").json()
+    ranking_response = client.get("/api/v1/reviews/dishes/ranking")
+    ranking_response.raise_for_status()
+    ranking = ranking_response.json()
+    rows = ranking_rows(ranking)
+    # FR-XX-01 checks the envelope separately from the nested payload timestamp.
     results["review ranking envelope timestamp"] = bool(ranking.get("timestamp"))
-    results["unmoderated rating excluded from public ranking"] = not any(
-        row["dish_id"] == 1 for row in ranking.get("data", [])
-    )
+    results["unmoderated rating excluded from public ranking"] = pending_score_excluded(rows)
     reads = {
         "identity": ("/api/v1/auth/me", customer),
         "membership": (balance_path, customer),

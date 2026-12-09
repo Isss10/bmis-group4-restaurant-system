@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Exercise the production Vue bundle and FastAPI on loopback using headless Chrome."""
 
 import json

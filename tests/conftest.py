@@ -1,17 +1,6 @@
-"""Shared pytest fixtures.
+"""Shared pytest fixtures."""
 
-Tests must never need a real MySQL server to run — CI would become slow and
-flaky, and contributors would skip running tests locally. The split is:
-
-* **unit** (default): no database, no network. Always runs in CI.
-* **integration**: needs MySQL. Skipped automatically unless
-  `APP_DB_HOST` is set, so they run in Docker/CI-with-services and on a
-  developer machine that has MySQL up, and are quietly skipped elsewhere.
-
-Set the environment before importing application code, otherwise
-`get_settings()` caches development values and every test reads the wrong
-configuration.
-"""
+# ruff: noqa: E402
 
 from __future__ import annotations
 
@@ -30,16 +19,32 @@ def compile_now_sqlite(element, compiler, **kw):
     return "CURRENT_TIMESTAMP"
 
 
+import sqlite3
+
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
+
+
+def _sqlite_concat(*args):
+    return "".join(str(arg) for arg in args)
+
+
+@event.listens_for(Engine, "connect")
+def sqlite_concat_hack(dbapi_connection, connection_record):
+    if isinstance(dbapi_connection, sqlite3.Connection):
+        dbapi_connection.create_function("CONCAT", -1, _sqlite_concat, deterministic=True)
+
+
 os.environ.setdefault("APP_ENVIRONMENT", "testing")
 os.environ.setdefault("APP_JWT_SECRET_KEY", secrets.token_urlsafe(48))
 os.environ.setdefault("APP_DB_NAME", "restaurant_test")
 os.environ.setdefault("APP_CORS_ORIGINS", "http://localhost:5173")
 
-from fastapi.testclient import TestClient  # noqa: E402 - must import after env vars are set
+from fastapi.testclient import TestClient
 
-from src.common.config import Settings, get_settings  # noqa:E402
-from src.common.security import Role, create_access_token  # noqa:E402
-from src.presentation.api.main import create_app  # noqa:E402
+from src.common.config import Settings, get_settings
+from src.common.security import Role, create_access_token
+from src.presentation.api.main import create_app
 
 
 @pytest.fixture(autouse=True)
@@ -91,7 +96,6 @@ def admin_token() -> str:
 
 @pytest.fixture
 def auth_headers() -> Any:
-
     def _build(role: Role, user_id: str = "1") -> dict[str, str]:
         return {"Authorization": f"Bearer {_make_token(role, user_id)}"}
 
@@ -101,10 +105,7 @@ def auth_headers() -> Any:
 @pytest.fixture
 def db_session() -> Generator[Any, None, None]:
     if not os.environ.get("APP_DB_HOST"):
-        pytest.skip(
-            "Integration test requires MySQL. Set APP_DB_HOST (and APP_DB_NAME to a "
-            "scratch database) to run it."
-        )
+        pytest.skip("Integration test requires MySQL.")
 
     from sqlalchemy.orm import Session
 
