@@ -123,7 +123,7 @@ def update_moderation_status(
             actor_id=str(staff_id),
             actor_role=str(actor_role) if actor_role else None,
             before={"status": old_status},
-            after={"status": status},
+            after={"status": status, "reason": reason},
             details={"reason": reason},
             request_id=request_id,
         )
