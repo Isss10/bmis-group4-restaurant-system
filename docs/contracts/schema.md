@@ -2,10 +2,10 @@
 | 字段 | 类型 | 约束 | 说明 |
 | ---- | ---- | ---- | ---- |
 | id | int | primary key | 自增主键 |
-| table_no | str | not null, unique | 桌号，业务唯一标识 |
-| zone | str | | 区域，用于区域统计、筛选 |
+| table_no | varchar(20) | not null, unique | 桌号，业务唯一标识 |
+| zone | varchar(50) | not null | 区域，用于区域统计、筛选 |
 | seats | int | not null | 最大座位容量，用于区域容量统计 |
-| status | str | not null | 餐桌状态：available / occupied / inactive |
+| status | varchar(20) | not null | 餐桌状态：available / occupied / inactive |
 
 ### 业务规则
 - zone：业务录入划分，无固定枚举，用于区域统计、区域预约筛选
