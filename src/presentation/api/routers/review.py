@@ -97,23 +97,34 @@ def get_dish_bayesian_ranking(
 # --- Moderation Endpoints ---
 @router.get("/moderation", response_model=list[ModerationListResponse])
 def list_pending_moderations(
+    request: Request,
     db: Annotated[Session, Depends(get_db)],
+    token_payload: Annotated[Any, Depends(get_current_token)], # <--- 加上了鉴权
     skip: int = 0,
     limit: int = 50,
 ) -> list[ReviewModeration]:
+    if token_payload.role == Role.CUSTOMER:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Staff only")
     return get_pending_moderations(db, skip, limit)
 
 
 @router.patch("/moderation/{review_id}", response_model=ModerationListResponse)
 def moderate_review(
+    request: Request,
     review_id: int,
     payload: ModerationUpdateRequest,
     db: Annotated[Session, Depends(get_db)],
-    staff_id: int = 1,  # Mock ID
-    staff_role: str = "ADMIN",  # Mock Role for audit test
+    token_payload: Annotated[Any, Depends(get_current_token)], # <--- 加上了鉴权
 ) -> ReviewModeration:
+    if token_payload.role == Role.CUSTOMER:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Staff only")
+        
+    staff_id = int(token_payload.sub) if token_payload.sub else 1
+    staff_role = token_payload.role
+
+    # 传递了正确的 staff_id 和 actor_role，且去掉了多余的 request_id
     moderation = update_moderation_status(
-        db, review_id, payload.status, staff_id, payload.reason, actor_role=staff_role
+        db, review_id, payload.status, staff_id, payload.reason, actor_role=str(staff_role)
     )
     if not moderation:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
