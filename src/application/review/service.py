@@ -55,7 +55,6 @@ def update_dish_bayesian_stats(db: Session, dish_id: int) -> None:
 
 
 def submit_review(db: Session, payload: ReviewCreate) -> Review:
-    # 严格校验:所有环境均需校验订单，杜绝作弊
     order_exists = (
         db.query(Order)
         .join(OrderItem, Order.id == OrderItem.order_id)
@@ -109,18 +108,17 @@ def update_moderation_status(
     moderation = db.query(ReviewModeration).filter(ReviewModeration.review_id == review_id).first()
 
     if moderation:
-        old_status = moderation.status  # 记录旧状态用于审计
+        old_status = moderation.status
 
         moderation.status = status
         moderation.moderated_by = staff_id
         moderation.moderated_at = func.now()
         moderation.reason = reason
 
-        # ================= 写入审计日志 =================
         record_audit(
             db,
             action=ACTION_REVIEW_MODERATED,
-            entity_type="review",
+            entity_type="ReviewModeration",
             entity_id=str(review_id),
             actor_id=str(staff_id),
             actor_role=str(actor_role) if actor_role else None,
@@ -129,12 +127,10 @@ def update_moderation_status(
             details={"reason": reason},
             request_id=request_id,
         )
-        # ================================================
 
         db.commit()
         db.refresh(moderation)
 
-        # 更新贝叶斯统计
         review = db.query(Review).filter(Review.id == review_id).first()
         if review:
             update_dish_bayesian_stats(db, review.dish_id)
