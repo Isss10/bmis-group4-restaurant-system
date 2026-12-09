@@ -1,8 +1,6 @@
-from datetime import datetime
-
+﻿from datetime import datetime
 from sqlalchemy import func
 from sqlalchemy.orm import Session
-
 from src.application.review.exceptions import DishNotInOrderError
 from src.application.review.schemas import ReviewCreate
 from src.common.audit import ACTION_REVIEW_MODERATED, record_audit
@@ -10,7 +8,6 @@ from src.data.models import Order, OrderItem
 from src.data.schema.review import DishRatingStats, Review, ReviewModeration
 
 M_PARAMETER = 15.0
-
 
 def update_dish_bayesian_stats(db: Session, dish_id: int) -> None:
     stats = (
@@ -53,7 +50,6 @@ def update_dish_bayesian_stats(db: Session, dish_id: int) -> None:
         db.add(rating_stat)
     db.commit()
 
-
 def submit_review(db: Session, payload: ReviewCreate) -> Review:
     order_exists = (
         db.query(Order)
@@ -85,7 +81,6 @@ def submit_review(db: Session, payload: ReviewCreate) -> Review:
     update_dish_bayesian_stats(db, payload.dish_id)
     return new_review
 
-
 def get_pending_moderations(db: Session, skip: int = 0, limit: int = 50) -> list[ReviewModeration]:
     return (
         db.query(ReviewModeration)
@@ -95,34 +90,35 @@ def get_pending_moderations(db: Session, skip: int = 0, limit: int = 50) -> list
         .all()
     )
 
-
 def update_moderation_status(
-    db: Session,
-    review_id: int,
-    status: str,
-    staff_id: int,
+    db: Session, 
+    review_id: int, 
+    status: str, 
+    staff_id: int, 
     reason: str | None = None,
-    actor_role: str | None = None,
+    actor_role: str | None = None, 
     request_id: str | None = None,
 ) -> ReviewModeration | None:
     moderation = db.query(ReviewModeration).filter(ReviewModeration.review_id == review_id).first()
-
+    
     if moderation:
         old_status = moderation.status
-
+        old_reason = moderation.reason  # <--- 提取旧 reason
+        
         moderation.status = status
         moderation.moderated_by = staff_id
         moderation.moderated_at = func.now()
         moderation.reason = reason
-
+        
         record_audit(
-            db,
+            db, 
             action=ACTION_REVIEW_MODERATED,
             entity_type="ReviewModeration",
             entity_id=str(review_id),
             actor_id=str(staff_id),
             actor_role=str(actor_role) if actor_role else None,
-            before={"status": old_status},
+            # 关键修复：把旧 reason 也传进 before 快照里
+            before={"status": old_status, "reason": old_reason},
             after={"status": status, "reason": reason},
             details={"reason": reason},
             request_id=request_id,
@@ -134,5 +130,5 @@ def update_moderation_status(
         review = db.query(Review).filter(Review.id == review_id).first()
         if review:
             update_dish_bayesian_stats(db, review.dish_id)
-
+            
     return moderation
