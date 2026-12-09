@@ -2,7 +2,7 @@
 from typing import Optional
 from sqlalchemy import Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
-from data.database import Base
+from src.data.database import Base
 
 
 class DiningTable(Base):

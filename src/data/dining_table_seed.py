@@ -1,5 +1,5 @@
-from data.database import get_session_factory
-from data.models.dining_table import DiningTable
+from src.data.database import get_session_factory
+from src.data.models.dining_table import DiningTable
 
 def seed_dining_tables():
     settings = get_settings()
