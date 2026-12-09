@@ -10,36 +10,23 @@ Requires the reservation booking endpoint from KEYING CHEN's module.
 
 from __future__ import annotations
 
-import os
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.member4_mysql import isolated_schema
 
 from src.common.security import Role, create_access_token
 
-pytestmark = pytest.mark.skipif(
-    not os.getenv("APP_DB_HOST"),
-    reason="Real MySQL required: set APP_DB_HOST to enable this concurrency test.",
-)
+pytestmark = pytest.mark.concurrency
 
 
 @pytest.fixture(scope="module", autouse=True)
 def mysql_schema():
-    """Create and clean the dedicated scratch schema for the concurrency run."""
-    from src.data.database import Base, get_engine, reset_engine
-    from src.data.model_discovery import import_all_models
-
-    import_all_models()
-    engine = get_engine()
-    Base.metadata.create_all(engine)
-    try:
+    with isolated_schema():
         yield
-    finally:
-        Base.metadata.drop_all(engine)
-        reset_engine()
 
 
 # ---- Tunables -------------------------------------------------------------
