@@ -102,7 +102,8 @@ def update_moderation_status(
     status: str,
     staff_id: int,
     reason: str | None = None,
-    actor_role: str | None = None,  # <--- 加上这一行
+    actor_role: str | None = None,
+    request_id: str | None = None,  # <--- 加上这个参数
 ) -> ReviewModeration | None:
     moderation = db.query(ReviewModeration).filter(ReviewModeration.review_id == review_id).first()
     if moderation:

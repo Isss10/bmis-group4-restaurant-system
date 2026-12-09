@@ -99,7 +99,7 @@ def get_dish_bayesian_ranking(
 def list_pending_moderations(
     request: Request,
     db: Annotated[Session, Depends(get_db)],
-    token_payload: Annotated[Any, Depends(get_current_token)], # <--- 加上了鉴权
+    token_payload: Annotated[Any, Depends(get_current_token)],
     skip: int = 0,
     limit: int = 50,
 ) -> list[ReviewModeration]:
@@ -114,17 +114,23 @@ def moderate_review(
     review_id: int,
     payload: ModerationUpdateRequest,
     db: Annotated[Session, Depends(get_db)],
-    token_payload: Annotated[Any, Depends(get_current_token)], # <--- 加上了鉴权
+    token_payload: Annotated[Any, Depends(get_current_token)],
 ) -> ReviewModeration:
     if token_payload.role == Role.CUSTOMER:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Staff only")
-        
+
     staff_id = int(token_payload.sub) if token_payload.sub else 1
     staff_role = token_payload.role
+    req_id = getattr(request.state, "request_id", "")
 
-    # 传递了正确的 staff_id 和 actor_role，且去掉了多余的 request_id
     moderation = update_moderation_status(
-        db, review_id, payload.status, staff_id, payload.reason, actor_role=str(staff_role)
+        db,
+        review_id,
+        payload.status,
+        staff_id,
+        payload.reason,
+        actor_role=str(staff_role),
+        request_id=req_id,  # <--- 把 request_id 传进去
     )
     if not moderation:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
