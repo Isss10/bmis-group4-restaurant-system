@@ -41,7 +41,7 @@ import importlib
 import logging
 from pathlib import Path
 
-from data.database import Base
+from src.data.database import Base
 
 logger = logging.getLogger(__name__)
 
