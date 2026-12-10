@@ -10,9 +10,7 @@ class DiningTable(Base):
     __tablename__ = "dining_tables"
     __table_args__ = (
         CheckConstraint("seats > 0", name="seats_positive"),
-        CheckConstraint(
-            "status IN ('available', 'occupied', 'inactive')", name="status_valid"
-        ),
+        CheckConstraint("status IN ('available', 'occupied', 'inactive')", name="status_valid"),
         {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"},
     )
 

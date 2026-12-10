@@ -25,6 +25,8 @@ def catalogue(app) -> Iterator[tuple[TestClient, Session]]:
     DiningTable.__table__.create(engine)
     with Session(engine) as db:
         app.dependency_overrides[get_db] = lambda: db
+        # Keep JWT signature checking; session persistence is exercised on MySQL.
+        app.state.auth_validator = None
         with TestClient(app) as client:
             yield client, db
         app.dependency_overrides.clear()
