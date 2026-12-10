@@ -66,10 +66,11 @@ independently of API validation. The complete catalogue contract is in
 [schema.md](../contracts/schema.md).
 
 Money types require a qualification: the current ordering models declare
-Numeric(10,2), while their initial migration created Float columns. A model
-declaration alone does not convert an existing database. DB-03 tracks this
-separately; a reviewed follow-up migration must account for stored precision
-before claiming that deployed ordering amounts use exact decimal storage.
+Numeric(10,2), while their initial migration created Float columns. The separate
+DB-03 revision `m8_money_numeric` now converts these columns after an online
+preflight proves that each stored float identifies one unique cent amount.
+Ambiguous values block before DDL and require original-source reconciliation.
+See [DB-03 and local-file migration](../testing/member8/DB03-AND-LEGACY-MIGRATION.md).
 
 ## 5.4 Discrete slot grid
 
@@ -130,8 +131,9 @@ logs (0002), reservations (0003) and membership authentication (0004). Ordering
 and loyalty revisions plus `m4_order_member` form one history branch; the
 reservation end-time revision forms the other. `b7e4c1a9d2f3` merges them and
 implements the discrete-slot state machine; `e72085d06f5b` adds the order's
-reservation reference. M8 appends `m8_dining_tables` after that head. Existing
-revision files are not edited or removed.
+reservation reference. M8 appends `m8_dining_tables` after that head, then the
+separate guarded `m8_money_numeric` revision. Existing revision files are not
+edited or removed.
 
 Model discovery imports every module under src except generated migration files.
 An import failure is fatal: skipping a model would hide its table from
@@ -139,13 +141,15 @@ Alembic autogenerate and could produce an unintended DROP. Table-completeness
 and up/down/up tests validate the chain. The CI drift step remains non-blocking,
 so a green aggregate job must not be described as proof of zero metadata drift.
 
-The local CSV importer preserves table IDs so existing references can be
-reconciled. It validates the whole input, rejects duplicate keys, skips identical
-records and rejects conflicting records. The command defaults to dry-run with
-rollback; `--apply` commits one transaction. No original legacy dataset was
-provided for this work, so only synthetic import, conflict, idempotency and
-rollback behavior can be evidenced. Conversion of undisclosed reservation/order
-files is not claimed.
+The local CSV importer preserves table IDs. A JSON importer additionally
+migrates table, dish, reservation, order and item history with preserved IDs,
+explicit existing-member references and exact-cent prices. It validates duplicate
+keys, ownership, capacity, slot grid and order totals, skips identical records,
+and rejects conflicts. Default execution is a dry-run rollback; `--apply` commits
+one transaction including its audit summary. Nonempty MySQL tests prove both
+reservation links and order-price snapshots. Searches did not identify an
+accessible original legacy dataset, so the supplied migration example is
+explicitly synthetic; unseen original-data conversion is not claimed.
 
 ## 5.9 Demonstration seed and limitations
 
@@ -155,9 +159,11 @@ seats. Re-running the seed inserts zero records and preserves edited table
 status. The seed is explicitly a small demonstration catalogue, not evidence
 that the earlier proposed large historical dataset was delivered.
 
-DB-02 concerns timestamp default expressions; DB-03 concerns ordering money
-storage. They are tracked separately from the dining-table creation migration.
-The acceptance note records measured findings and any remaining owner decisions.
+DB-02 concerns timestamp default expressions; insertion behavior was verified.
+DB-03 ordering-money storage is fixed by a separate guarded migration, with
+original-value reconciliation still required if the preflight detects ambiguous
+legacy floats. The acceptance notes distinguish these outcomes from the
+dining-table creation migration and from migration of any original data file.
 The original remote member8 branch also contained deleted shared migrations and
 tracked environment files; the repair is based on current main and carries only
 reviewable source, tests and documentation.

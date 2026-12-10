@@ -17,6 +17,7 @@ from src.common.errors import (
     ApiError,
     ErrorCode,
     illegal_transition,
+    validation_failed,
 )
 from src.data.models.dish import Dish
 from src.data.models.order import Order
@@ -51,6 +52,9 @@ class OrderingService:
 
             item_total = Decimal(str(dish.price)) * item.quantity
             total_price += item_total
+
+            if total_price >= Decimal("100000000"):
+                raise validation_failed(message="Order total exceeds DECIMAL(10,2) capacity")
 
             order_items.append(OrderItem(dish_id=dish.id, quantity=item.quantity, price=dish.price))
 
