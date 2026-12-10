@@ -1,117 +1,163 @@
-<!--
-  AUTHOR: M8 (YUANYUAN XUE)   SUPPORT: M1
-  TARGET: 4–5 pages           DUE: 23 Nov 2026
-  STATUS: not started
-  SOURCES: src/data/schema/, src/data/migration/versions/ (0001 review moderation and
-           rating stats, 0002 audit logs, 0003 reservations, 0004 membership auth),
-           manual §5.1–5.3 (slot grid, migrations, isolation level, three-layer defence),
-           docs/requirements/REQUIREMENTS.md §5 NFR-07
-  RULE: no source code. Describe and explain only — ER diagram plus prose and tables.
--->
-
 # 5. Database Design
 
-## 5.1 Platform and storage engine choices
+Author: M8 (YUANYUAN XUE). Implementation baseline: main `20c9435` plus
+`m8_dining_tables`. Acceptance evidence: [M8 verification](../testing/member8/2026-12-10.md).
 
-<!-- MySQL 8.0, InnoDB, utf8mb4. Explain WHY each: InnoDB for row-level locking and
-     transactions, which the booking guarantee depends on; utf8mb4 because dish names and
-     reviews contain Chinese text and utf8mb3 cannot store the full character set. -->
+## 5.1 Platform and storage engine
 
-## 5.2 Entity-relationship model
+The system stores reservations, orders, membership and review data in self-hosted
+MySQL 8 with InnoDB. InnoDB provides transactions, row locks and unique indexes;
+these are required for concurrent booking, rather than optional optimizations.
+The dining catalogue uses utf8mb4 so table labels and zone names can contain Chinese
+text. SQLite supports isolated unit tests and migration reversibility checks; it
+does not substitute for MySQL evidence about locking or generated columns.
 
-<!-- Figure 5.1 — the ER diagram. Entities: tables, time_slots, reservations, dishes,
-     categories, orders, order_items, customers, membership_tiers, points_ledger,
-     coupons, coupon_redemptions, reviews, rating_stats, review_moderation, audit_logs,
-     users, roles. Show cardinalities and the identifying relationships.
-     This is the PHYSICAL view; chapter 4 §4.5 holds the logical/domain view. The two must
-     describe the same entities without contradicting each other — coordinate with M1. -->
+Connections explicitly select READ COMMITTED and strict SQL mode. Under READ
+COMMITTED, a lock on an existing reservation serializes updates, but a query for
+a missing reservation does not prevent two contenders from inserting. The unique
+active-slot key therefore supplies a distinct and necessary final safeguard.
 
-## 5.3 Table specifications
+## 5.2 Physical relationships
 
-<!-- One subsection or one table per entity: columns, types, nullability, keys, and the
-     reason for any non-obvious choice. Prioritise the tables that carry the concurrency
-     guarantee and the ones with interesting constraints:
-       - reservations (the unique constraint, the version column, hold_expires_at)
-       - points_ledger (append-only, why there is no balance column)
-       - reviews (the unique (dish_id, customer_id, order_id) triple, FR-REV-02)
-       - order_items (the price snapshot column and why it is not a foreign key lookup,
-         FR-ORD-03)
-       - audit_logs (append-only, before/after snapshots, redaction of credential-like keys) -->
+Figure 5.1 shows relationships declared as foreign keys in the current models.
+User and dish references stored as scalar identifiers elsewhere are not depicted
+as enforced foreign keys.
 
-## 5.4 The slot grid
+```mermaid
+erDiagram
+    USERS ||--o{ AUTH_SESSIONS : authenticates
+    AUTH_SESSIONS ||--o{ USED_REFRESH_TOKENS : consumes
+    RESERVATIONS o|--o{ ORDERS : associated_with
+    ORDERS ||--o{ ORDER_ITEMS : contains
+    DISHES ||--o{ ORDER_ITEMS : purchased_as
+    REVIEWS ||--o| REVIEW_MODERATION : moderated_by
+    COUPONS ||--o{ USER_COUPONS : issued_as
+    POINTS_LEDGER ||--o{ POINTS_ALLOCATIONS : earned_entry
+    POINTS_LEDGER ||--o{ POINTS_ALLOCATIONS : spent_entry
+```
 
-<!-- Manual §5.1 fixes slot granularity at 30 minutes. Explain how slots are represented
-     and how a reservation references (table, slot). This is decided, not open. -->
+`dining_tables.id` and `reservations.table_id` are logically related, but the
+current reservation column has no physical catalogue foreign key. Historical
+bookings can therefore contain IDs absent from the catalogue. The M8 migration
+adds the catalogue without silently rejecting or rewriting those bookings.
+`audit_logs` and `dish_rating_stats` are independent persistence tables; ratings
+and audit updates are coordinated by application transactions.
 
-## 5.5 Concurrency correctness in the schema  ★ the heart of this chapter
+## 5.3 Principal table specifications
 
-<!-- The three-layer defence, and WHY all three layers are needed. This is the strongest
-     "Technical Depth" material the project has, and the rubric rewards exactly this kind of
-     reasoning:
+| Entity | Stored data and constraints | Purpose |
+| --- | --- | --- |
+| dining_tables | Integer ID; unique table_no; nullable zone; positive seats; status constrained to available / occupied / inactive | Authoritative physical table catalogue |
+| reservations | User/table IDs; slot_date, slot_start, party_size; seven-state status; version; expires_at; generated active_slot_key | Concurrent booking and lifecycle |
+| dishes | Name/category; description/image; price | Menu catalogue |
+| orders | Optional reservation and member references; customer name; total_price; status; created_at | Order header and ownership |
+| order_items | Foreign keys to order/dish; quantity; price snapshot | Preserves the purchase price when a menu price changes |
+| users / auth_sessions / used_refresh_tokens | Account data, refresh-session state and consumed token records | Authentication and token replay prevention |
+| points_ledger / points_allocations | Signed point events, expiry and links from spends to earns | Traceable point accounting |
+| coupons / user_coupons | Discount definition, validity, issuance and redemption state | Coupon rules and per-user ownership |
+| reviews / review_moderation | Rating/content and moderation state | Order verification and public-review eligibility are application rules |
+| dish_rating_stats | Per-dish review count, Bayesian score and global mean | Ranking without recalculating all raw ratings on every read |
+| audit_logs | Actor, action, entity and before/after snapshots | Traceable back-office changes with credential redaction |
 
-       Layer 1 — TRANSACTION. The booking critical section runs inside one transaction, so
-                 the read-then-write is not interleaved with another request's.
-       Layer 2 — OPTIMISTIC LOCKING. A version column is checked at update time; a stale
-                 writer fails rather than silently overwriting.
-       Layer 3 — UNIQUE CONSTRAINT. The final safety net: the database itself refuses a
-                 second active row for the same (table, slot), so even if layers 1 and 2
-                 were both bypassed, the invariant holds.
+The dining status has both an ORM default and a SQL server default of
+`available`. This matters for local-file imports and direct SQL writes, which
+bypass ORM defaults. Named CHECK and unique constraints protect catalogue rows
+independently of API validation. The complete catalogue contract is in
+[schema.md](../contracts/schema.md).
 
-     Explain the failure mode each layer covers that the others do not. Then explain the
-     isolation level: NFR-07 requires READ COMMITTED set explicitly per session AND at
-     server level rather than relying on MySQL's default REPEATABLE READ — say why the
-     project did not simply accept the default.
+Money types require a qualification: the current ordering models declare
+Numeric(10,2), while their initial migration created Float columns. A model
+declaration alone does not convert an existing database. DB-03 tracks this
+separately; a reviewed follow-up migration must account for stored precision
+before claiming that deployed ordering amounts use exact decimal storage.
 
-     Describe how the unique-constraint violation is translated into error code 20001 in the
-     frozen envelope. Do NOT paste the code. -->
+## 5.4 Discrete slot grid
+
+Reservations identify a table and discrete slot with `table_id`, `slot_date` and
+`slot_start`; the service validates the 30-minute grid. Unlike an arbitrary time
+range, this representation can participate in an indexed uniqueness invariant.
+No extra `time_slots` table is declared by the current schema.
+
+## 5.5 Concurrency correctness
+
+The database layer supplies three complementary mechanisms. First, the booking
+critical section and its audit event share a transaction, so a failed booking
+cannot leave a partial business write. `SELECT FOR UPDATE` serializes edits to
+existing rows. Second, SQLAlchemy uses `reservations.version` as its
+`version_id_col`: a stale update matches zero rows and raises `StaleDataError`,
+which the service translates to code 20004. This prevents lost status updates.
+
+Third, `uq_active_reservation` uniquely indexes the generated `active_slot_key`.
+The key concatenates table, date and start time for HELD, CONFIRMED and SEATED
+rows, and becomes NULL for terminal rows. Multiple NULL values are allowed, so
+cancellation or completion releases the slot while retaining booking history.
+Two simultaneous inserts for the same active slot collide even if both passed
+the earlier availability check. The service translates the unique violation to
+code 20001. The guarantee is not attributed to optimistic locking alone: an
+optimistic version protects existing rows, not competing new inserts.
+
+MySQL verification includes the existing 50-contender booking test and the
+ordering suite's two-session stale-write test. Final run results are recorded in
+the M8 acceptance note, rather than inferred from historical CI screenshots.
 
 ## 5.6 Seat holds and expiry
 
-<!-- hold_expires_at, the 10-minute hold window (FR-RES-02), and the requirement that
-     expiry be correct even when the background job is down — an expired hold must not count
-     as occupying the slot (FR-RES-04). Explain how the query that finds free slots treats
-     an expired HELD row. This is a subtle correctness argument and worth a full page. -->
+HELD rows carry `expires_at`; confirmed and terminal bookings do not remain
+pending holds. Availability excludes expired HELD rows even if the periodic
+cleanup has stopped. Before a new booking takes an expired slot, the booking
+transaction releases its stale hold, because the generated unique key depends on
+status, not wall-clock time. The cleanup job improves housekeeping; correctness
+also resides in the critical section.
 
-## 5.7 Indexing and query performance
+## 5.7 Indexing and analytics
 
-<!-- Which indexes exist and which query each serves. NFR-09 requires the dashboard to read
-     aggregates rather than raw tables on the hot path — explain the rating_stats /
-     aggregate tables that make this possible. -->
+The reservation date/table index supports per-day availability queries; the
+unique active-slot index is also an integrity constraint. Order reservation IDs
+and item foreign keys support association queries. The loyalty ledger indexes
+user/time and expiry; coupons index their validity window. Rating aggregates
+serve ranking reads without repeatedly scanning all review rows.
 
-## 5.8 Migration strategy
+The dining catalogue's primary key gives a stable ordering for availability
+responses, while the table number has a named unique constraint. M6's existing
+reader aggregates operational table counts and seats by zone. Available-table
+APIs return only `available`; M6 turnover uses `available` plus `occupied` and
+excludes `inactive`. These are different questions and must use different counts.
 
-<!-- Alembic, every schema change reversible with a written downgrade, migrations applied
-     automatically on container start (NFR-06). Walk the actual migration chain 0001 → 0004
-     as the project's schema history. Note that CI runs the real migration chain against a
-     real MySQL 8 and fails the build on model/migration drift — that check exists because
-     two "model with no migration" defects reached main earlier in the project, which is a
-     legitimate engineering lesson to report. -->
+## 5.8 Migration and local-file strategy
 
-## 5.9 Seed data
+Alembic is the deployment path. The chain begins with review tables (0001), audit
+logs (0002), reservations (0003) and membership authentication (0004). Ordering
+and loyalty revisions plus `m4_order_member` form one history branch; the
+reservation end-time revision forms the other. `b7e4c1a9d2f3` merges them and
+implements the discrete-slot state machine; `e72085d06f5b` adds the order's
+reservation reference. M8 appends `m8_dining_tables` after that head. Existing
+revision files are not edited or removed.
 
-<!-- The seeded dataset (20 tables, 50 dishes, 100 customers, 500 historical orders,
-     200 reviews) is a Wave-1 deliverable you own. The analytics dashboard and the
-     recommender CANNOT be demonstrated without it, so state what is seeded, how it is
-     generated, and how it is loaded. Chapter 10 and chapter 12 both depend on this. -->
+Model discovery imports every module under src except generated migration files.
+An import failure is fatal: skipping a model would hide its table from
+Alembic autogenerate and could produce an unintended DROP. Table-completeness
+and up/down/up tests validate the chain. The CI drift step remains non-blocking,
+so a green aggregate job must not be described as proof of zero metadata drift.
 
----
+The local CSV importer preserves table IDs so existing references can be
+reconciled. It validates the whole input, rejects duplicate keys, skips identical
+records and rejects conflicting records. The command defaults to dry-run with
+rollback; `--apply` commits one transaction. No original legacy dataset was
+provided for this work, so only synthetic import, conflict, idempotency and
+rollback behavior can be evidenced. Conversion of undisclosed reservation/order
+files is not claimed.
 
-## Author's notes — to resolve before merging
+## 5.9 Demonstration seed and limitations
 
-- [ ] **§5.5 cannot be written truthfully yet.** As of 14 Nov, on `main`:
-      the reservations table (migration 0003) has **no version column and no unique
-      constraint** on (table, slot), and the reservation service performs a plain
-      read-then-create with no conflict detection at all. The three-layer defence described
-      in the manual is therefore **specified but not implemented**. This is the single
-      largest technical gap in the project and it is yours plus M2's.
-      Options: (a) get it implemented before 23 Nov and write the chapter about the real
-      thing — strongly preferred, it is the project's headline claim; or (b) write §5.5 as
-      the design and say plainly in chapter 12 that it is not yet demonstrated. **Do not
-      write it as though it exists.** M1 has raised this with the group on 14 Nov.
-- [ ] Confirm the migration chain in §5.8 against `src/data/migration/versions/` at merge
-      time — more migrations will have landed by 23 Nov.
-- [ ] §5.9 seed data: verify it is actually loadable, because chapter 12's integration tests
-      and chapter 10's recommender evaluation both need it, and both will silently skip or
-      fail without it.
-- [ ] Coordinate the ER diagram (Figure 5.1) with M1's domain model (Figure 4.4) so the two
-      are the physical and logical views of one model.
+M8 seeds five named tables: three available, one occupied and one inactive.
+This produces 3 available tables and 4 operational tables with 20 operational
+seats. Re-running the seed inserts zero records and preserves edited table
+status. The seed is explicitly a small demonstration catalogue, not evidence
+that the earlier proposed large historical dataset was delivered.
+
+DB-02 concerns timestamp default expressions; DB-03 concerns ordering money
+storage. They are tracked separately from the dining-table creation migration.
+The acceptance note records measured findings and any remaining owner decisions.
+The original remote member8 branch also contained deleted shared migrations and
+tracked environment files; the repair is based on current main and carries only
+reviewable source, tests and documentation.
