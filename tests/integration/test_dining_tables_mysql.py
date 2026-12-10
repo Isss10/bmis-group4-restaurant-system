@@ -61,7 +61,7 @@ def test_dining_migration_seed_analytics_and_targeted_rollback():
             )
         with TestClient(create_app()) as client:
             login = client.post(
-                "/api/v1/membership/login",
+                "/api/v1/auth/login",
                 json={"email": "m8@example.com", "password": password},
             )
             assert login.status_code == 200, login.json()

@@ -566,6 +566,64 @@
         "title": "CurrentIdentity",
         "type": "object"
       },
+      "DiningTableCount": {
+        "properties": {
+          "available_count": {
+            "title": "Available Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "available_count"
+        ],
+        "title": "DiningTableCount",
+        "type": "object"
+      },
+      "DiningTableOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "seats": {
+            "title": "Seats",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "available",
+              "occupied",
+              "inactive"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "table_no": {
+            "title": "Table No",
+            "type": "string"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          }
+        },
+        "required": [
+          "id",
+          "table_no",
+          "zone",
+          "seats",
+          "status"
+        ],
+        "title": "DiningTableOut",
+        "type": "object"
+      },
       "DishSchema": {
         "properties": {
           "category": {
@@ -622,6 +680,10 @@
         "type": "object"
       },
       "Envelope_CurrentIdentity_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "Envelope_DiningTableCount_": {
         "additionalProperties": true,
         "type": "object"
       },
@@ -682,6 +744,10 @@
         "type": "object"
       },
       "Envelope_list_CouponOut__": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "Envelope_list_DiningTableOut__": {
         "additionalProperties": true,
         "type": "object"
       },
@@ -864,6 +930,47 @@
           "available_coupons"
         ],
         "title": "MembershipSummaryOut",
+        "type": "object"
+      },
+      "ModerationListResponse": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "moderated_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moderated By"
+          },
+          "review_id": {
+            "title": "Review Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "review_id",
+          "status",
+          "moderated_by",
+          "created_at"
+        ],
+        "title": "ModerationListResponse",
         "type": "object"
       },
       "ModerationUpdateRequest": {
@@ -1769,7 +1876,7 @@
     }
   },
   "info": {
-    "description": "\nRestaurant reservation and food-ordering system — JC2001 BMIS Group 4.\n\n**Modules**\n| Module | Base path | Objective |\n|--------|-----------|-----------|\n| Health & metadata | `/health` | — |\n| Reservation (seat booking, holds, state machine) | `/api/v1/reservations` | (a) |\n| Ordering (menu browsing, ordering submission) | `/api/v1/orders` | (a) |\n| Staff backend (reservation list, status, orders) | `/api/v1/staff` | (b) |\n| Membership & loyalty (auth, points, tiers, coupons) | `/api/v1/membership` | (c) |\n| Ratings & reviews (ordering-verified, Bayesian ranking) | `/api/v1/reviews` | (c) |\n| Analytics (manager dashboard, recommender) | `/api/v1/analytics` | (e) |\n\n**Authentication** — JWT bearer tokens. Click *Authorize* and paste the token\nreturned by the login endpoint.\nRoles: `customer`, `waiter`, `manager`, `admin`.\n\n**Envelope** — every response, success or failure, has the shape\n    {\"code\": 0, \"message\": \"ok\", \"data\": {...},\n     \"request_id\": \"…\", \"timestamp\": \"2026-10-11T12:30:00Z\"}\n`code` is **0 on success** and a 5-digit business code on failure\n(`20001` slot already booked, `30003` permission denied, `50001` internal error, …).\nIt is not the HTTP status: the status tells your HTTP client what happened at\nthe transport level, while `code` tells your application *which* rule was violated.\nSwitch on `code`, not on the status. Failures may also carry\n`errors: [{\"field\": …, \"detail\": …}]` for field-level highlighting.\nQuote the `request_id` when reporting a problem; it links the response\nto the server log and to any audit record.\n",
+    "description": "\nRestaurant reservation and food-ordering system — JC2001 BMIS Group 4.\n\n**Modules**\n| Module | Base path | Objective |\n|--------|-----------|-----------|\n| Health & metadata | `/health` | — |\n| Reservation (seat booking, holds, state machine) | `/api/v1/reservations` | (a) |\n| Ordering (menu browsing, ordering submission) | `/api/v1/orders` | (a) |\n| Staff backend (reservation list, status, orders) | `/api/v1/staff` | (b) |\n| Membership & loyalty (auth, points, tiers, coupons) | `/api/v1/membership` | (c) |\n| Ratings & reviews (ordering-verified, Bayesian ranking) | `/api/v1/reviews` | (c) |\n| Analytics (manager dashboard, recommender) | `/api/v1/analytics` | (e) |\n| Dining table catalogue | `/api/v1/dining-tables` | (d), (e) |\n\n**Authentication** — JWT bearer tokens. Click *Authorize* and paste the token\nreturned by the login endpoint.\nRoles: `customer`, `waiter`, `manager`, `admin`.\n\n**Envelope** — every response, success or failure, has the shape\n    {\"code\": 0, \"message\": \"ok\", \"data\": {...},\n     \"request_id\": \"…\", \"timestamp\": \"2026-10-11T12:30:00Z\"}\n`code` is **0 on success** and a 5-digit business code on failure\n(`20001` slot already booked, `30003` permission denied, `50001` internal error, …).\nIt is not the HTTP status: the status tells your HTTP client what happened at\nthe transport level, while `code` tells your application *which* rule was violated.\nSwitch on `code`, not on the status. Failures may also carry\n`errors: [{\"field\": …, \"detail\": …}]` for field-level highlighting.\nQuote the `request_id` when reporting a problem; it links the response\nto the server log and to any audit record.\n",
     "title": "Restaurant Reservation & Food-Ordering System",
     "version": "0.1.0"
   },
@@ -2490,6 +2597,58 @@
         "summary": "Register",
         "tags": [
           "membership"
+        ]
+      }
+    },
+    "/api/v1/dining-tables/available": {
+      "get": {
+        "operationId": "get_available_tables_api_v1_dining_tables_available_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_DiningTableOut__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Available Tables",
+        "tags": [
+          "dining_table"
+        ]
+      }
+    },
+    "/api/v1/dining-tables/available-count": {
+      "get": {
+        "operationId": "get_available_table_count_api_v1_dining_tables_available_count_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_DiningTableCount_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Available Table Count",
+        "tags": [
+          "dining_table"
         ]
       }
     },
@@ -3855,7 +4014,6 @@
     },
     "/api/v1/reviews/dishes/ranking": {
       "get": {
-        "description": "Get dish ranking sorted by Bayesian average score descending.",
         "operationId": "get_dish_bayesian_ranking_api_v1_reviews_dishes_ranking_get",
         "parameters": [
           {
@@ -3901,7 +4059,6 @@
     },
     "/api/v1/reviews/moderation": {
       "get": {
-        "description": "Reviews awaiting a decision, oldest first.",
         "operationId": "list_pending_moderations_api_v1_reviews_moderation_get",
         "parameters": [
           {
@@ -3930,9 +4087,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
+                  "items": {
+                    "$ref": "#/components/schemas/ModerationListResponse"
+                  },
                   "title": "Response List Pending Moderations Api V1 Reviews Moderation Get",
-                  "type": "object"
+                  "type": "array"
                 }
               }
             },
@@ -3956,14 +4115,12 @@
         ],
         "summary": "List Pending Moderations",
         "tags": [
-          "review",
           "review"
         ]
       }
     },
     "/api/v1/reviews/moderation/{review_id}": {
       "patch": {
-        "description": "Approve or hide a review; the audit row commits with the change.",
         "operationId": "moderate_review_api_v1_reviews_moderation__review_id__patch",
         "parameters": [
           {
@@ -3991,9 +4148,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Moderate Review Api V1 Reviews Moderation  Review Id  Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ModerationListResponse"
                 }
               }
             },
@@ -4017,7 +4172,6 @@
         ],
         "summary": "Moderate Review",
         "tags": [
-          "review",
           "review"
         ]
       }
