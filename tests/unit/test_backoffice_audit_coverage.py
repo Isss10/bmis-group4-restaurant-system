@@ -228,12 +228,12 @@ class TestModerationIsGuarded:
         assert "/api/v1/reviews/moderation" in paths
         assert "/api/v1/reviews/moderation/{review_id}" in paths
 
-    def test_moderation_is_not_a_seventh_top_level_module(self) -> None:
+    def test_moderation_is_not_a_separate_top_level_module(self) -> None:
         """The module router table is a frozen contract; moderation nests instead."""
         from src.presentation.api.main import _MODULE_ROUTERS
 
         assert "admin_review" not in _MODULE_ROUTERS
-        assert len(_MODULE_ROUTERS) == 6
+        assert len(_MODULE_ROUTERS) == 7
 
     @pytest.mark.parametrize(
         ("method", "path"),

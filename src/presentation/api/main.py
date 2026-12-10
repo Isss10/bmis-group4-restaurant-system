@@ -37,6 +37,7 @@ Restaurant reservation and food-ordering system — JC2001 BMIS Group 4.
 | Membership & loyalty (auth, points, tiers, coupons) | `/api/v1/membership` | (c) |
 | Ratings & reviews (ordering-verified, Bayesian ranking) | `/api/v1/reviews` | (c) |
 | Analytics (manager dashboard, recommender) | `/api/v1/analytics` | (e) |
+| Dining table catalogue | `/api/v1/dining-tables` | (d), (e) |
 
 **Authentication** — JWT bearer tokens. Click *Authorize* and paste the token
 returned by the login endpoint.
@@ -223,6 +224,7 @@ _MODULE_ROUTERS: dict[str, tuple[str, str]] = {
     "membership": ("src.presentation.api.routers.membership", "/api/v1/membership"),
     "review": ("src.presentation.api.routers.review", "/api/v1/reviews"),
     "analytics": ("src.presentation.api.routers.analytics", "/api/v1/analytics"),
+    "dining_table": ("src.presentation.api.routers.dining_table", "/api/v1/dining-tables"),
 }
 
 
