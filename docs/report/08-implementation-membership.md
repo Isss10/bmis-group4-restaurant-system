@@ -187,11 +187,11 @@ order test for the loyalty award, and PR #42 supplies loyalty API, service and
 MySQL test cases. [PR #40 CI run](https://github.com/Isss10/bmis-group4-restaurant-system/actions/runs/45206811771) ·
 [Staff order test](../../tests/unit/test_staff_api.py) ·
 [Loyalty MySQL tests](../../tests/integration/test_loyalty_mysql.py)
-The December acceptance covers customer login, confirmation of a reservation,
+The end-to-end verification covers customer login, confirmation of a reservation,
 ordering against that reservation, staff completion and the updated membership
 ledger. It also checks the three tier transitions at their thresholds and one cent
 below.
-[Member10 December acceptance](../testing/MEMBERSHIP_MEMBER10_DEC_ACCEPTANCE.md)
+[Membership and loyalty technical reference](../design/MEMBERSHIP_TECHNICAL_REFERENCE.md)
 The frontend workflow runs type checking, session handling tests and a production
 build. The seven-state reservation handoff updates the booking fixture and
 historical migration checks while preserving the authentication acceptance
