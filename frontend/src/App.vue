@@ -1,6 +1,6 @@
 <template>
   <div class="container" :class="{ 'analytics-container': currentPage === 'analytics' }">
-    <h1>Restaurant Ordering System</h1>
+    <h1 class="page-title">Restaurant Ordering System</h1>
 
     <nav class="page-nav">
       <button @click="currentPage = 'ordering'">Menu</button>
@@ -132,6 +132,19 @@ const totalPrice = computed(() => {
   return cart.value.reduce((sum, item) => sum + item.price * item.count, 0)
 })
 
+const orderErrorMessages: Record<number, string> = {
+  10001: 'Check your order details and try again.',
+  20003: 'Choose an active reservation before placing an order.',
+  30001: 'Sign in as a customer to place an order.',
+  30002: 'Your session has expired. Sign in and try again.',
+  30003: 'Only a customer account can place an order.',
+  40001: 'Check that the reservation belongs to your account and try again.',
+}
+
+const showOrderError = (code: number | undefined) => {
+  ElMessage.error(orderErrorMessages[code ?? 0] ?? 'Could not place the order. Please try again.')
+}
+
 const submitOrder = async () => {
   if (cart.value.length === 0) {
     ElMessage.warning("Cart is empty, cannot submit order")
@@ -160,14 +173,14 @@ const submitOrder = async () => {
       cart.value = []
       reservationId.value = null
     } else {
-      ElMessage.error(`Order failed: ${res.data.message}`)
+      showOrderError(res.data.code)
     }
-  } catch (err: any) {
-    if (err.response?.data?.detail) {
-      ElMessage.error(`Error: ${err.response.data.detail}`)
-    } else {
-      ElMessage.error("Cannot connect to backend server")
+  } catch (err: unknown) {
+    if (axios.isAxiosError<{ code?: number }>(err) && err.response) {
+      showOrderError(err.response.data?.code)
+      return
     }
+    ElMessage.error("Cannot connect to backend server")
   }
 }
 
@@ -177,10 +190,19 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.container { max-width: 700px; margin: 30px auto; padding: 0 20px; }
+.container { width: 100%; max-width: 740px; margin: 30px auto; padding: 0 20px; box-sizing: border-box; }
 .container.analytics-container { max-width: 1126px; width: 100%; }
-.page-nav { display: flex; gap: 10px; margin-bottom: 20px; }
-.page-nav button { padding: 8px 16px; cursor: pointer; }
+.page-title {
+  margin: 0 0 24px;
+  font-size: clamp(2.25rem, 5.2vw, 3.8rem);
+  line-height: 1.08;
+  font-weight: 650;
+  letter-spacing: -0.045em;
+  text-align: left;
+  text-wrap: balance;
+}
+.page-nav { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+.page-nav button { margin-left: 0; padding: 8px 16px; cursor: pointer; }
 .category-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
 .category-bar button { padding: 6px 12px; border: 1px solid #ccc; background: #fff; border-radius: 6px; cursor: pointer; }
 .category-bar button.active { background: #222; color: white; border-color: #222; }

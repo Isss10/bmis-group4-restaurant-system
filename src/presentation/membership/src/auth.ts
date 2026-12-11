@@ -32,7 +32,36 @@ interface Envelope<T> {
   timestamp: string
 }
 export const roleNames: Record<Role, string> = {
-  customer: '顾客', waiter: '服务员', manager: '经理', admin: '管理员',
+  customer: 'Customer', waiter: 'Waiter', manager: 'Manager', admin: 'Administrator',
+}
+
+// Translate frozen server messages at the presentation boundary. The API's
+// error codes, original messages and response structure remain unchanged.
+const englishErrors: Record<number, string> = {
+  10001: 'Please check the form details and try again.',
+  10002: 'The requested page is out of range.',
+  20001: 'This table is already booked for that time.',
+  20002: 'Your temporary seat hold has expired.',
+  20003: 'This action is not allowed in the current state.',
+  20004: 'This account has changed. Refresh the list and try again.',
+  30001: 'Please sign in to continue.',
+  30002: 'Your credentials are invalid or have expired. Please sign in again.',
+  30003: 'You do not have permission to perform this action.',
+  40001: 'The requested account or resource was not found.',
+  50001: 'Something went wrong on the server. Please try again later.',
+  50002: 'Your change could not be saved. Please try again later.',
+}
+
+function errorMessage(status: number, code?: number, message?: string): string {
+  // Preserve useful English domain detail, such as the last-administrator rule.
+  if (message?.trim() && !/\p{Script=Han}/u.test(message)) return message
+  if (status === 429) return 'Too many attempts. Please try again later.'
+  if (code !== undefined && englishErrors[code]) return englishErrors[code]
+  if (status === 401) return 'Please sign in again to continue.'
+  if (status === 403) return 'You do not have permission to perform this action.'
+  if (status === 409) return 'This change could not be saved. Refresh the page and try again.'
+  if (status === 422) return 'Please check your email, password length and form details.'
+  return 'The request failed. Please try again later.'
 }
 
 export class ApiError extends Error {
@@ -60,18 +89,19 @@ function isEnvelope(value: unknown): value is Envelope<unknown> {
 async function responseData<T>(response: Response): Promise<T> {
   const body: unknown = await response.json().catch(() => null)
   if (!response.ok || (isEnvelope(body) && body.code !== 0)) {
-    const fallback = response.status === 422
-      ? '请检查邮箱、密码长度及表单内容。'
-      : response.status === 429 ? '操作过于频繁，请稍后再试。' : '请求失败，请稍后重试。'
     throw new ApiError(
       response.status,
-      isEnvelope(body) ? body.message || fallback : fallback,
+      errorMessage(
+        response.status,
+        isEnvelope(body) ? body.code : undefined,
+        isEnvelope(body) ? body.message : undefined,
+      ),
       isEnvelope(body) ? body.request_id || undefined : undefined,
       isEnvelope(body) ? body.code : undefined,
     )
   }
   if (!isEnvelope(body)) {
-    throw new ApiError(response.status, '服务返回了无法识别的数据，请稍后重试。')
+    throw new ApiError(response.status, 'The server returned an unexpected response. Please try again.')
   }
   return body.data as T
 }

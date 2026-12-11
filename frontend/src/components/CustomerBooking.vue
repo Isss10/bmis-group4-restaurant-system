@@ -3,7 +3,21 @@
     <h2>📅 Book a Table</h2>
 
     <div class="form-group">
-      <label>Date: <input type="date" v-model="bookingForm.slot_date" /></label>
+      <div class="date-field">
+        <label for="booking-date">Date</label>
+        <ElConfigProvider :locale="en">
+          <el-date-picker
+            id="booking-date"
+            v-model="bookingForm.slot_date"
+            type="date"
+            placeholder="Select a date"
+            format="DD MMM YYYY"
+            value-format="YYYY-MM-DD"
+            :empty-values="['', null, undefined]"
+            value-on-clear=""
+          />
+        </ElConfigProvider>
+      </div>
       <label>Time:
         <select v-model="bookingForm.slot_start">
           <option value="12:00:00">12:00</option>
@@ -36,7 +50,8 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import axios from 'axios'
-import { ElMessage } from 'element-plus'
+import { ElConfigProvider, ElMessage } from 'element-plus'
+import en from 'element-plus/es/locale/lang/en'
 
 const bookingForm = ref({
   slot_date: '',
@@ -100,6 +115,7 @@ onMounted(() => {
 <style scoped>
 .booking-container { max-width: 600px; margin: 20px auto; padding: 20px; border: 1px solid #ddd; border-radius: 8px; }
 .form-group { display: flex; gap: 10px; margin-bottom: 20px; align-items: center; flex-wrap: wrap; }
+.date-field { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .reservation-list { list-style: none; padding: 0; }
 .res-item { border-bottom: 1px solid #eee; padding: 10px 0; display: flex; justify-content: space-between; align-items: center; }
 .status-held { color: orange; font-weight: bold; }

@@ -26,10 +26,9 @@ main { flex: 1; }
 .restoring { padding: 100px 0; color: #6c7a72; text-align: center; }
 .welcome-grid { display: grid; grid-template-columns: 1.15fr 1fr; align-items: center; gap: 80px; padding: 64px 0 76px; }
 .eyebrow { font-size: 10px; letter-spacing: 2.3px; color: #658774; font-weight: 700; }
-.welcome-copy h1 { font-size: clamp(34px, 4.3vw, 54px); font-weight: 500; line-height: 1.45; margin: 25px 0 20px; letter-spacing: 1px; }
+.welcome-copy h1 { font-size: clamp(46px, 5.8vw, 72px); font-weight: 500; line-height: 1.15; margin: 25px 0 20px; letter-spacing: 1px; }
 .welcome-copy > p, .dashboard-heading p { color: #728078; font-size: 14px; line-height: 1.8; }
-.welcome-note { display: flex; gap: 18px; margin-top: 64px; padding-top: 26px; border-top: 1px solid #dce3da; }
-.welcome-note > span { font-size: 12px; color: #839388; padding-top: 3px; }
+.welcome-note { margin-top: 64px; padding-top: 26px; border-top: 1px solid #dce3da; }
 .welcome-note strong { font-size: 13px; font-weight: 500; }
 .welcome-note p { font-size: 12px; color: #859088; margin: 8px 0; }
 .auth-panel { background: white; border: 1px solid #e4e8e0; padding: 40px; border-radius: 16px; box-shadow: 0 12px 40px #26342c06; }
@@ -67,7 +66,7 @@ footer span { letter-spacing: 0; }
   .page-shell { padding: 0 22px; }
   .site-header { min-height: 82px; }
   .welcome-grid { grid-template-columns: 1fr; gap: 26px; padding: 30px 0 40px; }
-  .welcome-copy h1 { font-size: 32px; margin: 14px 0; }
+  .welcome-copy h1 { font-size: clamp(40px, 11vw, 54px); margin: 14px 0; }
   .welcome-copy > p { font-size: 12px; }
   .welcome-note { display: none; }
   .auth-panel { padding: 26px; }
