@@ -91,7 +91,7 @@ Much of the report can be assembled rather than invented. Existing documents:
 | `docs/requirements/REQUIREMENTS.md` | 2, 3, 12 — FR/NFR IDs are stable, cite them by ID |
 | `docs/design/ARCHITECTURE.md` | 4, 11 — three-tier rationale, dependency rule, §13 open questions |
 | `docs/design/OWASP_TOP10_HARDENING.md` | 11 — the OWASP mapping table goes in almost verbatim |
-| `docs/design/MEMBERSHIP_MEMBER10.md` | 8 |
+| [Membership and loyalty technical reference](../design/MEMBERSHIP_TECHNICAL_REFERENCE.md) | 2, 8, 11 |
 | `docs/api/openapi.json` | 11 — summarise the surface; do not print the JSON |
 | `docs/api/MEMBERSHIP_AUTH.md` | 8, 11 |
 | `docs/testing/RESERVATION_MEMBER7_ACCEPTANCE.md` | 12 |

@@ -1,9 +1,8 @@
 <!--
   AUTHOR: M10 (RONG CONG)   SUPPORT: M4
-  TARGET: 4 pages           DUE: 27 Nov 2026
-  STATUS: revised draft (5 Dec 2026) — authentication, loyalty and booked-order verification
-  SOURCES: docs/design/MEMBERSHIP_MEMBER10.md, docs/api/MEMBERSHIP_AUTH.md,
-           docs/requirements/REQUIREMENTS.md §§4.3, 6, PR #10 and M4's loyalty handoff
+  STATUS: technical report chapter
+  SOURCES: docs/design/MEMBERSHIP_TECHNICAL_REFERENCE.md, docs/api/MEMBERSHIP_AUTH.md,
+           docs/requirements/REQUIREMENTS.md §§4.3 and 6, LOYALTY_API.md
 -->
 
 # 8. Implementation — Membership & Loyalty
@@ -11,9 +10,9 @@
 Objective (c) connects a customer's account to the services that use that identity.
 Member10 implements authentication, role enforcement and auditing of account
 changes. Member4 owns the loyalty ledger, tiers, coupons and their business audits.
-Authentication merged in PR #10 (`44f3ae4`). Main at `3de1a77` includes the loyalty
-service and API from PR #42, the order-to-points flow from PR #45 and authenticated
-customer ordering with reservation linkage from PR #54.
+PR #10 (`44f3ae4`) introduced membership authentication. PR #42 added the loyalty
+service and API, PR #45 integrated points awards into order completion, and PR #54
+connected authenticated customer ordering with reservation linkage.
 [Authentication](https://github.com/Isss10/bmis-group4-restaurant-system/pull/10) ·
 [Loyalty integration](https://github.com/Isss10/bmis-group4-restaurant-system/pull/42) ·
 [Order completion](https://github.com/Isss10/bmis-group4-restaurant-system/pull/45) ·
@@ -24,9 +23,10 @@ customer ordering with reservation linkage from PR #54.
 The application recognises `customer`, `waiter`, `manager` and `admin`. Public
 registration creates a customer. The server validates and normalises the email
 and relies on a database uniqueness constraint to enforce one account for the
-normalised address even when registrations race. A local bootstrap creates the
-first administrator. Subsequent staff and admin accounts require an authenticated
-administrator. This keeps the public request from choosing an elevated role.
+normalised address even when registrations race. The membership service provides
+a bootstrap operation for the first administrator. Subsequent staff and admin
+accounts require an authenticated administrator. The installation guide records
+the command status for the verified deployment revision. [Installation and operating guide](../user-manual/MEMBERSHIP_AUTH.md#create-the-first-administrator)
 
 A password is stored as a bcrypt hash. The work factor of 12 makes password
 verification deliberately expensive, and the login path verifies the password
@@ -65,8 +65,8 @@ session. Reservation creation derives ownership from that same identity. When a
 customer cancels a reservation, ownership is checked while its row is locked and
 before the update. Review submission also checks that the submitted customer ID
 matches the session. That check establishes author identity. The completed-order
-and dish eligibility checks belong to the review and ordering services, with their
-own acceptance evidence.
+and dish eligibility checks belong to the review and ordering services. Chapter 12
+records their verification results.
 
 Role and activation changes use a version supplied by the administrator's form.
 If another request has already changed the record, the stale edit returns `20004`
@@ -109,7 +109,7 @@ and sets each award's expiry 365 days after earning. ¥9.99 earns no points, ¥1
 earns one point and ¥29.99 earns two. The earlier proposal specifies 12 calendar
 months, which can differ across a leap day. The requirements register records the
 implemented behaviour and keeps the expiry policy decision open for team review.
-[Requirements §6.1](../requirements/REQUIREMENTS.md)
+[Requirements §6.1](../requirements/REQUIREMENTS.md#61-membership-implementation-rules)
 
 PR #45 connects this ledger to the ordering workflow. The customer order endpoint
 requires a valid customer session and saves the verified account ID. When the
@@ -161,9 +161,9 @@ include the safe before/after state where applicable and carry the request ID.
 Passwords, password hashes and refresh credentials are excluded. For example, a
 role-change entry records the previous and new roles, while the session records
 are revoked as part of that same change. If the audit write fails, the transaction
-rolls back the permission change and session revocation. Chapter 11 covers the
-shared audit subsystem. The loyalty acceptance evidence must separately demonstrate
-that points adjustments and coupon events commit with their corresponding audit rows.
+rolls back the permission change and session revocation. Tests of the loyalty service
+verify audit events for points awards and manual adjustments. Chapter 11 covers the
+shared audit subsystem and the scope of its verification.
 
 ## 8.7 Frontend and verification
 
@@ -193,7 +193,6 @@ ledger. It also checks the three tier transitions at their thresholds and one ce
 below.
 [Membership and loyalty technical reference](../design/MEMBERSHIP_TECHNICAL_REFERENCE.md)
 The frontend workflow runs type checking, session handling tests and a production
-build. The seven-state reservation handoff updates the booking fixture and
-historical migration checks while preserving the authentication acceptance
-conditions. Chapter 12 records execution evidence and the acceptance still
-required for full T4.
+build. The reservation integration tests cover the seven-state booking model and
+verify that historical data survives the membership migration. Chapter 12 reports
+cross-module test results and records the remaining release checks.

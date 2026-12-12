@@ -49,7 +49,7 @@ below them. The implementation awards one point per whole ¥10 of eligible
 order value, with awards expiring after 365 elapsed days. The application
 applies the tier discount first, followed by percentage and fixed-value
 coupons. The requirements register records the open policy questions about
-points expiry and coupon stacking. [Membership rules](../requirements/REQUIREMENTS.md#61-membership-defaults-in-the-running-application-on-1-december)
+points expiry and coupon stacking. [Membership rules](../requirements/REQUIREMENTS.md#61-membership-implementation-rules)
 
 ## Verification evidence
 

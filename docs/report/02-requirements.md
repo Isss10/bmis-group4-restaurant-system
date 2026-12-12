@@ -1,7 +1,6 @@
 <!--
   AUTHOR: M10 (RONG CONG)   SUPPORT: M1
-  TARGET: 5–6 pages         DUE: 16 Nov 2026
-  STATUS: revised draft (5 Dec 2026)
+  STATUS: technical report chapter
   SOURCES: submitted proposal; docs/requirements/REQUIREMENTS.md §§4–7;
            docs/design/OWASP_TOP10_HARDENING.md; group handbook §§4–5
 -->
@@ -28,9 +27,9 @@ integrations are outside the submitted scope. The demo uses synthetic test data.
 The requirements register uses stable identifiers of the form `FR-<MOD>-<nn>` for
 functional requirements and `NFR-<nn>` for system qualities. The identifiers connect
 the proposal to the use cases in Chapter 3, design in Chapters 4–5, implementation in
-Chapters 6–11 and acceptance evidence in Chapter 12. The workload profile uses the
-same identifiers to connect work to owners. **Must** denotes a core acceptance item
-and **Should** a lower-priority commitment to test when implemented. A requirement's
+Chapters 6–11 and verification evidence in Chapter 12. The workload profile uses the
+same identifiers to connect work to owners. **Must** denotes a core requirement and
+**Should** denotes a lower-priority requirement to verify when implemented. A requirement's
 priority describes its intended delivery, independently of the implementation and
 test status. Table 2.9 records what the available artefacts can establish.
 
@@ -83,7 +82,7 @@ Table 2.3. Membership and loyalty requirements (Objective c).
 M10 owns authentication, role enforcement and role-change auditing. M4 owns the
 ledger, tier and coupon functions and their audit events. The shared boundary is the
 verified account identifier, which connects the customer's session with the loyalty
-records. Chapter 8 explains the delivered authentication flow and the loyalty handoff.
+records. Chapter 8 describes authentication and its integration with loyalty.
 
 ### 2.2.4 Ratings & Reviews
 
@@ -127,20 +126,19 @@ slot, while `20004` tells it to reload the record before retrying.
 
 ## 2.3 Non-functional requirements
 
-Table 2.7. System qualities and available verification artefacts. The baseline is
-23 November (`7d08e38`), with membership evidence updated on 1 December.
-Chapter 12 records test run outcomes.
+Table 2.7. System qualities and verification artefacts. Chapter 12 records the
+revision, test results and evidence limits for each reported run.
 
-| ID | Acceptance requirement | Verification artefact and limits |
+| ID | Requirement | Verification artefact and limits |
 |---|---|---|
-| NFR-01 | For at least 50 concurrent requests on one slot, return one `code 0`, all others `20001`, and persist one active reservation. Repeat the result ten times on MySQL. | `tests/concurrency/test_concurrent_booking.py` exists. At this baseline it requests 10 workers for 5 runs, lacks the selector used by the integration job and does not send customer authentication. The full acceptance result is pending. |
-| NFR-02 | At least 80% unit coverage of `src/` at submission. Run integration and concurrency tests against MySQL 8. | `.github/workflows/ci.yml` runs the coverage gate and provisions MySQL. `tests/integration/test_ordering_mysql.py` is a skipped placeholder at the baseline. Merged PR #40 restored six MySQL membership cases and its integration job passed. [PR #40 CI run](https://github.com/Isss10/bmis-group4-restaurant-system/actions/runs/45206811771) |
+| NFR-01 | For at least 50 concurrent requests on one slot, return one `code 0`, all others `20001`, and persist one active reservation. Repeat the result ten times on MySQL. | `tests/concurrency/test_concurrent_booking.py` checks response codes and the persisted row across ten MySQL rounds. CI #269 recorded one success and 49 conflicts in each round. Chapter 12 documents the scope of the persistence evidence. [Concurrency verification](12-testing-evaluation.md#124-concurrency-testing-nfr-01-objective-d) |
+| NFR-02 | At least 80% unit coverage of `src/` at submission. Run integration and concurrency tests against MySQL 8. | CI #269 reported 90.31% unit coverage and 24 MySQL integration and concurrency tests passed. The ordering suite checks persisted server prices and items, as well as stale-write rejection. The membership suite accounts for six of the integration passes. [Test results](12-testing-evaluation.md) |
 | NFR-03 | Run hygiene, lint, types, dependency/security checks, unit, integration, frontend and container checks on pull requests. Require the aggregate check to pass. | `.github/workflows/ci.yml`, the `CI passed` job and the `protect-main` ruleset documented in Chapter 11. The membership frontend also has its own workflow. |
 | NFR-04 | Parameterise queries, hash passwords with bcrypt cost at least 12, configure secrets outside source, restrict production CORS/docs, limit review requests, and run the container as a non-root user. | CI Bandit and pip-audit, `tests/unit/test_security.py`, `tests/unit/test_config.py`, and the checked-in deployment files cover specific controls. The review limiter is wired on main; per-account limiting and limit-hit recording still require evidence. |
 | NFR-05 | Keep audit rows across process restarts. Redact credentials and permit application code to append audit events. | `tests/unit/test_audit.py`, and account change/rollback cases in the membership API and MySQL suites. State-change coverage across modules is tracked in Chapter 11. |
 | NFR-06 | Start the API and MySQL with Docker Compose, apply migrations on startup and return HTTP 200 from the health endpoint. | `INSTALL.md` and `deploy/docker/` describe the full startup. CI runs a container health smoke test and a separate MySQL migration job; a health response alone does not exercise the full Compose startup. |
 | NFR-07 | Use MySQL 8 InnoDB and `utf8mb4`, configure `READ COMMITTED` at the connection and server levels, and provide reversible Alembic migrations. | `src/data/database.py`, `deploy/docker/`, the MySQL migration step in CI and `tests/unit/test_migration_completeness.py`. The CI MySQL service's global default can differ from the application's connection setting. |
-| NFR-08 | Archive the REST contract in OpenAPI and document installation and use of all five modules. | `scripts/export_openapi.py`, `docs/api/openapi.json`, `INSTALL.md` and the instructions in `docs/user-manual/`. Coverage of all five modules remains a deliverable for the user-manual owner. |
+| NFR-08 | Archive the REST contract in OpenAPI and document installation and use of all five modules. | `scripts/export_openapi.py`, `docs/api/openapi.json` and `INSTALL.md` document the API and installation. The illustrated manual covers the five module workflows and records the limits of the walkthroughs. [User manual](../user-manual/Member7-User-Manual-EN.md) |
 | NFR-09 | Limit list page sizes to 100 and report `10002` for invalid pagination. Use aggregate reads on the dashboard path. | Pagination helpers and `tests/unit/test_api_contract.py` verify the shared envelope and bounds; member and order endpoint tests exercise specific callers. Dashboard data evidence belongs in Chapters 10 and 12. |
 
 ### 2.3.1 Security requirements (OWASP Top 10)
@@ -214,12 +212,12 @@ The completed-order check applies to an otherwise authorised review submission.
 Table 2.9. Proposal objectives, requirement records and evidence. The test paths
 point to inspectable artefacts. A partial result is marked where applicable.
 
-| Objective | Requirements | Evidence and remaining acceptance | Owner |
+| Objective | Requirements | Verification evidence and limitations | Owner |
 |---|---|---|---|
-| (a) Customer reservation and ordering | FR-RES-01/02/04/05, FR-ORD-01/02/03 | `test_reservation_repository.py` and `test_ordering_api.py` provide module-level cases. PR #47 integrated seven-state booking. PR #54 connected the customer booking UI and requires authenticated ownership for order access. The Member10 acceptance exercises ordering with a confirmed reservation. The table catalogue remains a separate acceptance item. | M2, M5 |
+| (a) Customer reservation and ordering | FR-RES-01/02/04/05, FR-ORD-01/02/03 | `test_reservation_repository.py` and `test_ordering_api.py` provide module-level cases. PR #47 integrated seven-state booking. PR #54 connected the customer booking UI and requires authenticated ownership for order access. Membership integration tests exercise ordering with a confirmed reservation. The customer workflow in Chapter 6 identifies the remaining table catalogue requirements. | M2, M5 |
 | (b) Staff backend | FR-RES-06, FR-ORD-04 | `test_staff_api.py` and `test_membership_authorization.py` cover role boundaries and staff route behaviour. Main contains the staff-to-order-service wiring. | M3, M5 |
 | (c) Membership, loyalty and reviews | FR-MEM-01–06, FR-REV-01–05 | `test_membership_api.py`, `test_membership_authorization.py` and `test_membership_schema.py` cover authentication and permissions. PR #40 restored MySQL authentication cases. The [membership technical reference](../design/MEMBERSHIP_TECHNICAL_REFERENCE.md) records verification of the booking-to-points flow and tier boundaries. `test_review_schema.py` and `test_review_submission.py` provide review evidence. | M10, M4, M9 |
-| (d) Database concurrency and testing | FR-RES-03, NFR-01/02 | `test_migration_completeness.py`, CI coverage and `tests/concurrency/test_concurrent_booking.py`. The production-dialect booking race at the required scale remains open. | M8, M4, M7 |
+| (d) Database concurrency and testing | FR-RES-03, NFR-01/02 | `test_migration_completeness.py`, CI coverage and `tests/concurrency/test_concurrent_booking.py`. Chapter 12 reports ten 50-request MySQL booking rounds and tracks the evidence required for the release decision. | M8, M4, M7 |
 | (e) Analytics and recommendations | FR-ANA-01–05, NFR-09 | The manager dashboard and analytics service exist in main. The manager access boundary, seed-backed aggregation and offline Precision@K/MAE results remain to be demonstrated. | M6 |
 | (f) Engineering quality | FR-XX-01–04, NFR-02–08 | CI workflow, audit and API contract tests, model/migration checks, OpenAPI snapshot, user manual and engineering controls in Chapter 11. | M1 and module owners |
 | (g) Proposal, updates and presentation | Submitted proposal and project updates | Archived proposal, project-update materials and presentation deliverables as scheduled. | M1, M4, M6, M7 |
@@ -247,7 +245,7 @@ coupon calculation applies any tier discount first, followed by percentage and
 then fixed-amount stackable coupons. The discount is capped at the subtotal, and
 an exclusive coupon is used without a second coupon. The requirements register
 records these implemented behaviours and retains the open policy decisions.
-[Requirements §6.1](../requirements/REQUIREMENTS.md) ·
+[Requirements §6.1](../requirements/REQUIREMENTS.md#61-membership-implementation-rules) ·
 [Membership implementation](08-implementation-membership.md)
 
 Maximum table occupation, Bayesian confidence, hybrid weighting and the operational

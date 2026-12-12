@@ -271,12 +271,14 @@ computed; questions 7–9 change what the analytics module measures. Deciding th
 means rewriting migrations and tests, which is the single most expensive rework available to this
 team.
 
-### 6.1 Membership defaults in the running application on 1 December
+<a name="61-membership-defaults-in-the-running-application-on-1-december"></a>
 
-The following defaults describe FR-MEM-03–05 in the code merged through PRs #42
-and #45. Integration and acceptance tests should use these values on current
-`main`. Rows 5 and 6 above still track policy decisions. The deployed defaults
-document the application's behaviour while those decisions are open.
+### 6.1 Membership implementation rules
+
+The rules below define the implemented behaviour for FR-MEM-03–05. The
+decision register in §6 tracks the open questions about points expiry and
+coupon stacking. [Loyalty integration](https://github.com/Isss10/bmis-group4-restaurant-system/pull/42) ·
+[Order completion](https://github.com/Isss10/bmis-group4-restaurant-system/pull/45)
 
 | Tier seeded by migration `0005` | Minimum cumulative qualifying spend | Discount rate |
 |---|---:|---:|
@@ -290,15 +292,14 @@ account's recorded qualifying spend. An account at exactly ¥500.00 qualifies
 for `SILVER` under the seeded configuration. Redeeming points does not reduce
 qualifying spend. An authorised manager can change the seeded tier configuration.
 
-| Rule | Implemented behaviour | Acceptance examples |
+| Rule | Implemented behaviour | Worked examples |
 |---|---|---|
 | 5. Points earning and expiry | The staff completion path uses the stored account ID and order total, and awards `floor(order total / ¥10)` once per order ID. A credited earning lot expires 365 days after its recorded UTC earning time. A completed order below ¥10 can still contribute qualifying spend. | ¥9.99 gives 0 points, ¥10 gives 1, and ¥29.99 gives 2. Re-delivery of the same completed order does not add points. An award on 1 March 2027 expires on 29 February 2028 under the 365-day rule. |
 | 6. Coupon evaluation order | The service validates ownership, availability, validity and the minimum spend on the original subtotal. The applicable tier discount is applied first. An `EXCLUSIVE` coupon cannot be used with another coupon. For `STACKABLE` coupons, percentage discounts run before fixed amounts, with ascending issued-coupon ID within each type. Each amount is rounded half-up to cents and capped at the current payable amount. A quote leaves the coupon unspent. | With no tier discount, a ¥100 subtotal, a 10% coupon and a ¥20 coupon produce ¥70 payable. A ¥30 fixed coupon against ¥10 remaining reduces the payable amount to ¥0. An `EXCLUSIVE` coupon plus a second coupon is rejected. |
 
-The 23 November expiry proposal was 12 calendar months. The same March 2027
-example would then expire on 1 March 2028. The team can use this boundary case
-to confirm the intended convention. For current routes and integration evidence,
-see [Chapter 8](../report/08-implementation-membership.md).
+The proposal in §6 specifies 12 calendar months. Under that proposal, the
+1 March 2027 example would expire on 1 March 2028. The rules above document
+the 365-day implementation. [Membership and loyalty technical reference](../design/MEMBERSHIP_TECHNICAL_REFERENCE.md)
 
 ---
 
