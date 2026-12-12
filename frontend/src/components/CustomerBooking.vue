@@ -2,6 +2,9 @@
   <div class="booking-container">
     <h2>📅 Book a Table</h2>
 
+    <p v-if="restoring" role="status">Checking your session…</p>
+    <p v-else-if="!isCustomer"><a href="/membership/">Sign in as a customer to book a table</a></p>
+    <template v-else>
     <div class="form-group">
       <div class="date-field">
         <label for="booking-date">Date</label>
@@ -44,14 +47,15 @@
         </button>
       </li>
     </ul>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import axios from 'axios'
+import { ref, watch } from 'vue'
 import { ElConfigProvider, ElMessage } from 'element-plus'
 import en from 'element-plus/es/locale/lang/en'
+import { ApiError, customerSession } from '../customerSession'
 
 const bookingForm = ref({
   slot_date: '',
@@ -60,18 +64,24 @@ const bookingForm = ref({
   party_size: 2
 })
 
-const myReservations = ref<any[]>([])
-const token = localStorage.getItem("token")
-const authHeaders = token ? { Authorization: `Bearer ${token}` } : {}
+interface Reservation {
+  id: number
+  slot_date: string
+  slot_start: string
+  party_size: number
+  status: string
+}
+
+const myReservations = ref<Reservation[]>([])
+const { user, restoring, isCustomer, request } = customerSession
 
 const fetchReservations = async () => {
+  const accountId = user.value?.id
   try {
-    const res = await axios.get('/api/v1/reservations/', { headers: authHeaders })
-    if (res.data.code === 0) {
-      myReservations.value = res.data.data
-    }
+    const reservations = await request<Reservation[]>('/reservations')
+    if (user.value?.id === accountId) myReservations.value = reservations
   } catch (error) {
-    console.error('Failed to fetch reservations', error)
+    if (isCustomer.value) ElMessage.error(error instanceof ApiError ? error.message : 'Failed to load reservations')
   }
 }
 
@@ -81,35 +91,28 @@ const submitBooking = async () => {
     return
   }
   try {
-    const res = await axios.post('/api/v1/reservations/', bookingForm.value, { headers: authHeaders })
-    if (res.data.code === 0) {
-      ElMessage.success("Reservation created!")
-      fetchReservations()
-    }
-  } catch (error: any) {
-    if (error.response?.data?.code === 20001) {
-      ElMessage.error("This table and time is already booked.")
-    } else {
-      ElMessage.error("Failed to create reservation")
-    }
+    await request('/reservations/book', { method: 'POST', body: JSON.stringify(bookingForm.value) })
+    ElMessage.success('Reservation created!')
+    await fetchReservations()
+  } catch (error) {
+    ElMessage.error(error instanceof ApiError ? error.message : 'Failed to create reservation')
   }
 }
 
 const cancelBooking = async (id: number) => {
   try {
-    const res = await axios.post(`/api/v1/reservations/${id}/cancel`, {}, { headers: authHeaders })
-    if (res.data.code === 0) {
-      ElMessage.success("Reservation cancelled")
-      fetchReservations()
-    }
+    await request(`/reservations/${id}/cancel`, { method: 'POST' })
+    ElMessage.success('Reservation cancelled')
+    await fetchReservations()
   } catch (error) {
-    ElMessage.error("Failed to cancel")
+    ElMessage.error(error instanceof ApiError ? error.message : 'Failed to cancel reservation')
   }
 }
 
-onMounted(() => {
-  fetchReservations()
-})
+watch(() => user.value?.id, () => {
+  myReservations.value = []
+  if (isCustomer.value) void fetchReservations()
+}, { immediate: true })
 </script>
 
 <style scoped>

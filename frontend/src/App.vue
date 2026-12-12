@@ -7,6 +7,7 @@
       <button @click="currentPage = 'booking'">Book a Table</button>
       <button @click="currentPage = 'analytics'">Manager Dashboard</button>
       <button @click="currentPage = 'staff'">Staff Desk</button>
+      <a href="/membership/">{{ account ? 'My Account' : 'Sign in or register' }}</a>
     </nav>
 
     <AnalyticsDashboard v-if="currentPage === 'analytics'" />
@@ -49,7 +50,9 @@
           <label>Name on order <input v-model.trim="customerName" maxlength="100" /></label>
           <br />
           <label>Reservation ID (Required) <input type="number" v-model.number="reservationId" /></label>
-          <button @click="submitOrder">Submit Order</button>
+          <span v-if="restoringAccount" role="status">Checking your session…</span>
+          <button v-else-if="isCustomer" @click="submitOrder">Submit Order</button>
+          <a v-else href="/membership/">Sign in as a customer to order</a>
         </div>
       </div>
     </div>
@@ -62,12 +65,14 @@ import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import CustomerBooking from './components/CustomerBooking.vue'
 import StaffDashboard from './components/StaffDashboard.vue'
+import { ApiError, customerSession } from './customerSession'
 
 const AnalyticsDashboard = defineAsyncComponent(
   () => import('./components/AnalyticsDashboard.vue')
 )
 
 const currentPage = ref<'ordering' | 'booking' | 'analytics' | 'staff'>('ordering')
+const { user: account, restoring: restoringAccount, isCustomer } = customerSession
 
 interface Food {
   id: number
@@ -146,6 +151,7 @@ const showOrderError = (code: number | undefined) => {
 }
 
 const submitOrder = async () => {
+  if (!isCustomer.value) return
   if (cart.value.length === 0) {
     ElMessage.warning("Cart is empty, cannot submit order")
     return
@@ -164,20 +170,15 @@ const submitOrder = async () => {
         quantity: item.count
       }))
     }
-    const token = localStorage.getItem("token")
-    const res = await axios.post("/api/v1/orders/", submitData, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    await customerSession.request('/orders/', {
+      method: 'POST', body: JSON.stringify(submitData),
     })
-    if (res.data.code === 0) {
-      ElMessage.success(`Order submitted successfully! Total: $${totalPrice.value}`)
-      cart.value = []
-      reservationId.value = null
-    } else {
-      showOrderError(res.data.code)
-    }
+    ElMessage.success(`Order submitted successfully! Total: $${totalPrice.value}`)
+    cart.value = []
+    reservationId.value = null
   } catch (err: unknown) {
-    if (axios.isAxiosError<{ code?: number }>(err) && err.response) {
-      showOrderError(err.response.data?.code)
+    if (err instanceof ApiError) {
+      showOrderError(err.status === 401 ? 30002 : err.code)
       return
     }
     ElMessage.error("Cannot connect to backend server")
@@ -186,6 +187,7 @@ const submitOrder = async () => {
 
 onMounted(() => {
   loadMenu()
+  void customerSession.restore().catch(() => ElMessage.error('Could not check your session. Reload to try again.'))
 })
 </script>
 
@@ -201,7 +203,7 @@ onMounted(() => {
   text-align: left;
   text-wrap: balance;
 }
-.page-nav { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+.page-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 20px; }
 .page-nav button { margin-left: 0; padding: 8px 16px; cursor: pointer; }
 .category-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
 .category-bar button { padding: 6px 12px; border: 1px solid #ccc; background: #fff; border-radius: 6px; cursor: pointer; }

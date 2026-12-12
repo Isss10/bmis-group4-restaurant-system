@@ -17,7 +17,7 @@ database setup and administrator provisioning.
 uvicorn src.presentation.api.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-In a second terminal, start the frontend from its project directory.
+In a second terminal, start the membership frontend on port 5175.
 
 ```powershell
 cd src/presentation/membership
@@ -25,10 +25,30 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open `http://localhost:5173`. Vite proxies requests under `/api` to
-`http://127.0.0.1:8000`. Include the browser's frontend origin in the
-backend's `APP_CORS_ORIGINS` setting. The default is
-`http://localhost:5173`. If you open `http://127.0.0.1:5173`, include that origin.
+In a third terminal, start the restaurant frontend from the repository root.
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+Open `http://localhost:5173` and use **Sign in or register**. The restaurant
+server forwards `/membership/` to port 5175 and `/api/` to the API on port 8000.
+Use the same browser origin for ordering and membership. Include that origin in
+`APP_CORS_ORIGINS`. The default is `http://localhost:5173`.
+
+## Account and customer operations
+
+1. Sign in as the administrator and use **Create account** under **Account
+   management**. Choose **Waiter** or **Manager** and enter the initial password.
+   Use a separate browser profile when testing a second account simultaneously.
+2. From **Sign in or register**, select **Register** to create a customer
+   account. Sign in and choose **Browse restaurant**.
+3. Use **Book a Table** to reserve an available slot. Enter the reservation ID
+   shown under **My Reservations** when submitting an order from **Menu**.
+4. Open **My Account** and select **Sign out**. The restaurant will prompt for
+   a customer session before subsequent bookings or orders.
 
 ## Validation and deployment
 
@@ -40,16 +60,17 @@ pnpm test:unit
 pnpm build
 ```
 
-Serve the generated `dist/` files and `/api` from the same HTTPS site in
-production. Add the production origin to the backend allowlist. The backend sets
-the refresh cookie's `Secure` attribute in production, and development supports
-local HTTP.
+Serve the restaurant build at `/`, the membership build at `/membership/`, and
+the API at `/api/` on the same HTTPS site. Add the production origin to the
+backend allowlist. The backend sets `Secure` on the refresh cookie in production.
 
 ## Sessions and API responses
 
-The frontend keeps access tokens in memory. On page reload, it restores the
-session through the `HttpOnly` refresh cookie. An authenticated request that
-receives HTTP 401 can refresh the session and retry once.
+Both frontends use the same session client. Each keeps its access token in
+memory and restores it using the shared `HttpOnly` refresh cookie. The client
+serialises refreshes across same-origin tabs in browsers supporting Web Locks
+and retries a protected request once after HTTP 401. Sign-in and sign-out clear
+the previous in-memory identity in other open tabs.
 
 The client validates the standard API envelope fields `code`, `message`,
 `data`, `request_id` and `timestamp`. The interface maps Chinese API errors

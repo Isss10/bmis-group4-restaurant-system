@@ -61,6 +61,20 @@ describe('session lifecycle', () => {
     expect(auth.restoring).toBe(false)
     expect(auth.authenticated).toBe(false)
   })
+
+  it('does not retry a write using a different account after refresh', async () => {
+    const fetcher = vi.fn(async (path: string) => {
+      if (path.endsWith('/auth/login')) return ok(session)
+      if (path.endsWith('/auth/csrf')) return ok({ csrf_token: 'csrf-value' })
+      if (path.endsWith('/auth/refresh')) return ok({ ...session, user: { ...user, id: 2 } })
+      return failure(401, 30002, '认证凭据无效或已过期')
+    })
+    vi.stubGlobal('fetch', fetcher)
+    const auth = useAuth()
+    await auth.login('customer@example.com', 'a-test-password')
+    await expect(auth.request('/orders/', { method: 'POST' })).rejects.toMatchObject({ status: 401 })
+    expect(fetcher.mock.calls.filter(([path]) => path.endsWith('/orders/'))).toHaveLength(1)
+  })
 })
 
 describe('unified API contract', () => {
@@ -119,6 +133,19 @@ describe('unified API contract', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('Too many requests', { status: 429 })))
     await expect(useAuth().login('customer@example.com', 'a-test-password')).rejects.toMatchObject({
       status: 429, message: 'Too many attempts. Please try again later.',
+    })
+  })
+
+  it.each([
+    ['Account already exists', 'An account with that email already exists.'],
+    ['At least one active administrator is required', 'At least one active administrator is required'],
+  ])('shows the account-rule detail from a real 409 error envelope', async (detail, message) => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({
+      ...envelope(null, 10001, '请求参数校验失败'),
+      errors: [{ field: 'account', detail }],
+    }, 409)))
+    await expect(useAuth().request('/users/1/status', { method: 'PATCH' })).rejects.toMatchObject({
+      status: 409, code: 10001, message,
     })
   })
 

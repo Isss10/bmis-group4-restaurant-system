@@ -143,8 +143,8 @@ onMounted(async () => {
 <template>
   <div class="page-shell">
     <header class="site-header">
-      <a class="brand" href="/" aria-label="Membership home"><span class="brand-mark">G4</span><span>GROUP 4 <small>RESTAURANT</small></span></a>
-      <span class="header-label">Membership centre</span>
+      <a class="brand" href="/membership/" aria-label="Membership home"><span class="brand-mark">G4</span><span>GROUP 4 <small>RESTAURANT</small></span></a>
+      <a class="header-label" href="../">Browse restaurant</a>
     </header>
 
     <main>
