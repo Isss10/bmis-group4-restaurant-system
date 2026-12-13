@@ -22,7 +22,7 @@ need if you want to run the test suite or develop.
 |---|---|---|
 | Docker + Docker Compose | Docker 24+, Compose v2 | Path A |
 | Python | **3.11** (the project requires `>=3.11,<3.13`) | Path B, tests |
-| Node.js + npm | Node 20+ | the two frontends |
+| Node.js, npm and pnpm | Node.js 22 and pnpm 11 | the two frontends |
 | Git | any recent | cloning |
 
 Python **3.11** specifically: the project pins `requires-python = ">=3.11,<3.13"`,
@@ -163,23 +163,39 @@ bandit -r src -c pyproject.toml --severity-level medium
 
 ### B3. Frontends
 
-There are two Vue 3 + Vite + TypeScript clients. Each is a separate project:
+With the API running on port 8000, start each frontend in a separate terminal
+from the same repository checkout. Start the membership frontend first.
 
 ```bash
-# Customer / ordering app
-cd frontend
-npm install
-npm run dev          # Vite dev server, http://localhost:5173
-
-# Membership (auth) app — separate project, separate port
-cd ../src/presentation/membership
-npm install
-npm run dev          # binds 127.0.0.1; see the printed URL
+# Terminal 1, from the repository root
+cd src/presentation/membership
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
-The dev servers expect the API on http://localhost:8000 and are allowed by the
-`APP_CORS_ORIGINS=http://localhost:5173` default. To build static assets instead
-of running a dev server, use `npm run build` in each project.
+```bash
+# Terminal 2, from the repository root
+cd frontend
+npm ci
+npm run dev
+```
+
+Open [the restaurant home page](http://localhost:5173/) and select **Sign in or
+register**. The restaurant frontend on port 5173 forwards `/membership/` to the
+membership frontend on port 5175 and `/api/` to the API on port 8000. Use the
+same browser origin for all pages so they can restore the same login session.
+The default `APP_CORS_ORIGINS` value is `http://localhost:5173`.
+
+To verify the customer workflow, sign in, select **Browse restaurant**, book a
+table and enter the reservation ID when submitting an order from **Menu**. To
+verify the manager workflow, sign in with a manager or administrator account
+and open **Manager Dashboard**. After changing revisions, restart both
+frontend processes and look for **Sign in or register** on the restaurant home page.
+[Membership frontend guide](src/presentation/membership/README.md)
+
+For a production build, run `npm run build` in `frontend` and `pnpm build` in
+`src/presentation/membership`. Serve the restaurant at `/`, membership at
+`/membership/` and the API at `/api/` on the same HTTPS origin.
 
 ---
 
@@ -212,7 +228,7 @@ APP_ENVIRONMENT=development APP_JWT_SECRET_KEY=<any 32+ char value> \
 | `InsecureKeyLengthWarning` escalated to an error in `test_security.py` | `APP_JWT_SECRET_KEY` is shorter than 32 bytes. | Set a strong secret: `python -c "import secrets; print(secrets.token_urlsafe(48))"`. |
 | API container starts but every request 500s | The database was not ready, or `.env` points at the wrong host/port/user. | In Docker the API waits for the DB healthcheck; manually, confirm `APP_DB_*` match your MySQL. |
 | `pip install` hangs on Windows | Slow direct access to `pypi.org`. | Use the Aliyun mirror (see B1). |
-| Port already in use (8000 / 3307 / 5173 / 8081) | Another service holds the port. | Change the host-side port in `docker-compose.yml`, or stop the conflicting service. |
+| Port already in use (8000 / 3307 / 5173 / 5175 / 8081) | Another service holds the port. | Stop the conflicting service. For Docker services, the host-side port can also be changed in `docker-compose.yml`. |
 
 ---
 
