@@ -19,27 +19,38 @@ const roleChoices: Role[] = ['customer', 'waiter', 'manager', 'admin']
 function showError(error: unknown): void {
   if (error === 'cancel' || error === 'close') return
   errorMessage.value = error instanceof ApiError
-    ? `${error.message}${error.requestId ? `（请求编号：${error.requestId}）` : ''}`
-    : '无法连接服务，请确认网络和服务状态后重试。'
+    ? `${error.message}${error.requestId ? ` (Request ID: ${error.requestId})` : ''}`
+    : 'Unable to connect. Check your connection and try again.'
 }
 
 function checkPassword(password: string): boolean {
   if (Array.from(password).length < 12 || new TextEncoder().encode(password).length > 72) {
-    errorMessage.value = '密码至少 12 个字符，UTF-8 编码不超过 72 字节。'
+    errorMessage.value = 'Use at least 12 characters and no more than 72 UTF-8 bytes.'
     return false
   }
   return true
 }
 
-async function submit(): Promise<void> {
+function validateForm(event: SubmitEvent): boolean {
+  const target = event.currentTarget
+  if (target instanceof HTMLFormElement && !target.checkValidity()) {
+    ElMessage.warning('Enter a valid email address and complete all required fields.')
+    target.querySelector<HTMLElement>(':invalid')?.focus()
+    return false
+  }
+  return true
+}
+
+async function submit(event: SubmitEvent): Promise<void> {
   errorMessage.value = ''
+  if (!validateForm(event)) return
   if (mode.value === 'register' && !checkPassword(form.password)) return
   busy.value = true
   try {
     if (mode.value === 'register') {
       await auth.register(form.email, form.password, form.display_name)
       mode.value = 'login'
-      ElMessage.success('注册成功，请登录。')
+      ElMessage.success('Account created. Please sign in.')
     } else {
       await auth.login(form.email, form.password)
     }
@@ -66,15 +77,16 @@ async function loadUsers(): Promise<void> {
   finally { loadingUsers.value = false }
 }
 
-async function createStaff(): Promise<void> {
+async function createStaff(event: SubmitEvent): Promise<void> {
   errorMessage.value = ''
+  if (!validateForm(event)) return
   if (!checkPassword(staff.password)) return
   busy.value = true
   try {
     await auth.request<User>('/users', { method: 'POST', body: JSON.stringify(staff) })
     creatingStaff.value = false
     Object.assign(staff, { email: '', password: '', display_name: '', role: 'waiter' })
-    ElMessage.success('账号已创建。')
+    ElMessage.success('Account created.')
     await loadUsers()
   } catch (error) { showError(error) }
   finally { busy.value = false; staff.password = '' }
@@ -85,16 +97,16 @@ async function changeRole(target: User, role: Role): Promise<void> {
   errorMessage.value = ''
   try {
     await ElMessageBox.confirm(
-      `将「${target.display_name}」从${roleNames[target.role]}改为${roleNames[role]}？其已有登录会话将失效。`,
-      '确认修改角色', { confirmButtonText: '确认修改', cancelButtonText: '取消', type: 'warning' },
+      `Change ${target.display_name}'s role from ${roleNames[target.role]} to ${roleNames[role]}? Their existing sessions will be signed out.`,
+      'Change account role', { confirmButtonText: 'Change role', cancelButtonText: 'Cancel', type: 'warning' },
     )
     await auth.request<User>(`/users/${target.id}/role`, {
       method: 'PATCH', body: JSON.stringify({ role, version: target.version }),
     })
     if (target.id === auth.user?.id) {
       await auth.logout()
-      ElMessage.info('你的权限已改变，请重新登录。')
-    } else { await loadUsers(); ElMessage.success('角色已更新。') }
+      ElMessage.info('Your permissions have changed. Please sign in again.')
+    } else { await loadUsers(); ElMessage.success('Role updated.') }
   } catch (error) {
     showError(error)
     if (error instanceof ApiError && error.status === 409) await loadUsers()
@@ -105,14 +117,14 @@ async function changeStatus(target: User): Promise<void> {
   errorMessage.value = ''
   try {
     await ElMessageBox.confirm(
-      `${target.is_active ? '停用' : '启用'}「${target.display_name}」？${target.is_active ? '其已有登录会话将失效。' : ''}`,
-      '确认修改账号状态', { confirmButtonText: '确认', cancelButtonText: '取消', type: 'warning' },
+      `${target.is_active ? 'Deactivate' : 'Activate'} ${target.display_name}'s account?${target.is_active ? ' Their existing sessions will be signed out.' : ''}`,
+      'Change account status', { confirmButtonText: target.is_active ? 'Deactivate' : 'Activate', cancelButtonText: 'Cancel', type: 'warning' },
     )
     await auth.request<User>(`/users/${target.id}/status`, {
       method: 'PATCH', body: JSON.stringify({ is_active: !target.is_active, version: target.version }),
     })
     if (target.id === auth.user?.id) { await auth.logout() }
-    else { await loadUsers(); ElMessage.success('账号状态已更新。') }
+    else { await loadUsers(); ElMessage.success('Account status updated.') }
   } catch (error) {
     showError(error)
     if (error instanceof ApiError && error.status === 409) await loadUsers()
@@ -131,79 +143,79 @@ onMounted(async () => {
 <template>
   <div class="page-shell">
     <header class="site-header">
-      <a class="brand" href="/" aria-label="会员中心首页"><span class="brand-mark">G4</span><span>GROUP 4 <small>RESTAURANT</small></span></a>
-      <span class="header-label">会员中心</span>
+      <a class="brand" href="/membership/" aria-label="Membership home"><span class="brand-mark">G4</span><span>GROUP 4 <small>RESTAURANT</small></span></a>
+      <a class="header-label" href="../">Browse restaurant</a>
     </header>
 
     <main>
       <el-alert v-if="errorMessage" :title="errorMessage" type="error" show-icon class="page-error" @close="errorMessage = ''" />
-      <div v-if="auth.restoring" class="restoring" role="status">正在恢复登录状态…</div>
+      <div v-if="auth.restoring" class="restoring" role="status">Restoring your session…</div>
 
       <section v-else-if="!auth.authenticated" class="welcome-grid">
         <div class="welcome-copy">
           <span class="eyebrow">YOUR TABLE, YOUR MOMENTS</span>
-          <h1>美味相聚，<br />从这里开始。</h1>
-          <p>登录你的餐厅账号，开启预约、点餐与会员服务。</p>
-          <div class="welcome-note"><span>01</span><div><strong>一个账号，连接每次用餐</strong><p>顾客与员工使用各自的账号登录。</p></div></div>
+          <h1>Good food.<br />Great company.</h1>
+          <p>Sign in to manage your restaurant account and get ready for your next visit.</p>
+          <div class="welcome-note"><strong>One account for every visit</strong><p>Customers and staff sign in with their own accounts.</p></div>
         </div>
         <div class="auth-panel">
           <span class="eyebrow">WELCOME TO GROUP 4</span>
-          <h2>{{ mode === 'login' ? '欢迎回来' : '创建顾客账号' }}</h2>
-          <p class="panel-description">{{ mode === 'login' ? '使用邮箱和密码登录。' : '填写资料，开始你的会员体验。' }}</p>
-          <el-form label-position="top" @submit.prevent="submit">
-            <el-form-item v-if="mode === 'register'" label="称呼">
-              <el-input v-model="form.display_name" maxlength="80" autocomplete="name" required placeholder="我们应该如何称呼你" />
+          <h2>{{ mode === 'login' ? 'Welcome back' : 'Create your account' }}</h2>
+          <p class="panel-description">{{ mode === 'login' ? 'Sign in with your email and password.' : 'Enter your details to create a customer account.' }}</p>
+          <el-form label-position="top" novalidate @submit.prevent="submit">
+            <el-form-item v-if="mode === 'register'" label="Name">
+              <el-input v-model="form.display_name" maxlength="80" autocomplete="name" required placeholder="Your name" />
             </el-form-item>
-            <el-form-item label="邮箱">
+            <el-form-item label="Email">
               <el-input v-model="form.email" type="email" maxlength="254" autocomplete="username" required placeholder="name@example.com" />
             </el-form-item>
-            <el-form-item label="密码">
-              <el-input v-model="form.password" type="password" show-password :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" required placeholder="输入密码" />
-              <span v-if="mode === 'register'" class="field-hint">至少 12 个字符，UTF-8 编码不超过 72 字节。</span>
+            <el-form-item label="Password">
+              <el-input v-model="form.password" type="password" show-password :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" required placeholder="Enter your password" />
+              <span v-if="mode === 'register'" class="field-hint">At least 12 characters; no more than 72 UTF-8 bytes.</span>
             </el-form-item>
-            <el-button type="primary" native-type="submit" :loading="busy" class="full-width">{{ mode === 'login' ? '登录' : '注册顾客账号' }}</el-button>
+            <el-button type="primary" native-type="submit" :loading="busy" class="full-width">{{ mode === 'login' ? 'Sign in' : 'Create account' }}</el-button>
           </el-form>
           <div class="switch-mode">
-            {{ mode === 'login' ? '还没有账号？' : '已有账号？' }}
-            <el-button link type="primary" :disabled="busy" @click="mode = mode === 'login' ? 'register' : 'login'">{{ mode === 'login' ? '立即注册' : '返回登录' }}</el-button>
+            {{ mode === 'login' ? 'New here?' : 'Already have an account?' }}
+            <el-button link type="primary" :disabled="busy" @click="mode = mode === 'login' ? 'register' : 'login'">{{ mode === 'login' ? 'Register' : 'Back to sign in' }}</el-button>
           </div>
-          <p class="auth-footnote">员工账号由管理员创建。</p>
+          <p class="auth-footnote">Staff accounts are created by an administrator.</p>
         </div>
       </section>
 
       <section v-else-if="auth.user" class="dashboard">
         <div class="dashboard-heading">
-          <div><span class="eyebrow">MY ACCOUNT</span><h1>你好，{{ auth.user.display_name }}</h1><p>欢迎来到你的餐厅账号中心。</p></div>
-          <el-button :loading="busy" @click="logout">退出登录</el-button>
+          <div><span class="eyebrow">MY ACCOUNT</span><h1>Hello, {{ auth.user.display_name }}</h1><p>Welcome to your restaurant account.</p></div>
+          <el-button :loading="busy" @click="logout">Sign out</el-button>
         </div>
         <div class="profile-grid">
-          <article class="profile-card"><span class="card-label">账号资料</span><h2>{{ auth.user.display_name }}</h2><p>{{ auth.user.email }}</p><el-tag effect="plain">{{ roleNames[auth.user.role] }}</el-tag></article>
-          <article class="loyalty-card"><span class="card-label">会员服务</span><h2>每次相聚，都值得记录。</h2><p>积分、会员等级与优惠券将在对应模块接入后展示。</p></article>
+          <article class="profile-card"><span class="card-label">Account details</span><h2>{{ auth.user.display_name }}</h2><p>{{ auth.user.email }}</p><el-tag effect="plain">{{ roleNames[auth.user.role] }}</el-tag></article>
+          <article class="loyalty-card"><span class="card-label">Membership services</span><h2>Make every visit count.</h2><p>Points, membership tiers and coupons will appear here when the loyalty service is connected.</p></article>
         </div>
 
         <section v-if="auth.user.role === 'admin'" class="admin-panel">
-          <div class="section-heading"><div><span class="eyebrow">ADMINISTRATION</span><h2>账号管理</h2><p>管理账号角色和使用状态。</p></div><el-button type="primary" @click="creatingStaff = true">创建账号</el-button></div>
-          <div class="table-scroll"><el-table v-loading="loadingUsers" :data="users" stripe empty-text="暂无账号">
-            <el-table-column prop="display_name" label="称呼" min-width="140" />
-            <el-table-column prop="email" label="邮箱" min-width="220" />
-            <el-table-column label="角色" width="140"><template #default="scope"><el-select :model-value="scope.row.role" aria-label="修改账号角色" @change="(role: Role) => changeRole(scope.row, role)"><el-option v-for="role in roleChoices" :key="role" :label="roleNames[role]" :value="role" /></el-select></template></el-table-column>
-            <el-table-column label="状态" width="100"><template #default="scope"><el-tag :type="scope.row.is_active ? 'success' : 'info'">{{ scope.row.is_active ? '正常' : '已停用' }}</el-tag></template></el-table-column>
-            <el-table-column label="操作" width="110"><template #default="scope"><el-button link :type="scope.row.is_active ? 'danger' : 'primary'" @click="changeStatus(scope.row)">{{ scope.row.is_active ? '停用账号' : '启用账号' }}</el-button></template></el-table-column>
+          <div class="section-heading"><div><span class="eyebrow">ADMINISTRATION</span><h2>Account management</h2><p>Manage account roles and access.</p></div><el-button type="primary" @click="creatingStaff = true">Create account</el-button></div>
+          <div class="table-scroll"><el-table v-loading="loadingUsers" :data="users" stripe empty-text="No accounts found">
+            <el-table-column prop="display_name" label="Name" min-width="140" />
+            <el-table-column prop="email" label="Email" min-width="220" />
+            <el-table-column label="Role" width="168"><template #default="scope"><el-select :model-value="scope.row.role" aria-label="Change account role" @change="(role: Role) => changeRole(scope.row, role)"><el-option v-for="role in roleChoices" :key="role" :label="roleNames[role]" :value="role" /></el-select></template></el-table-column>
+            <el-table-column label="Status" width="112"><template #default="scope"><el-tag :type="scope.row.is_active ? 'success' : 'info'">{{ scope.row.is_active ? 'Active' : 'Inactive' }}</el-tag></template></el-table-column>
+            <el-table-column label="Actions" width="132"><template #default="scope"><el-button link :type="scope.row.is_active ? 'danger' : 'primary'" @click="changeStatus(scope.row)">{{ scope.row.is_active ? 'Deactivate' : 'Activate' }}</el-button></template></el-table-column>
           </el-table></div>
           <el-pagination v-model:current-page="page" :page-size="20" :total="total" layout="prev, pager, next" class="pagination" />
         </section>
       </section>
     </main>
 
-    <footer>JC2001 · BMIS GROUP 4 <span>用心连接每一次相聚</span></footer>
+    <footer>JC2001 · BMIS GROUP 4 <span>A place for every gathering</span></footer>
 
-    <el-dialog v-model="creatingStaff" title="创建账号" width="min(460px, 92vw)" :close-on-click-modal="false" @closed="staff.password = ''">
-      <el-form label-position="top" @submit.prevent="createStaff">
-        <el-form-item label="称呼"><el-input v-model="staff.display_name" maxlength="80" required autocomplete="off" /></el-form-item>
-        <el-form-item label="邮箱"><el-input v-model="staff.email" type="email" maxlength="254" required autocomplete="off" /></el-form-item>
-        <el-form-item label="初始密码"><el-input v-model="staff.password" type="password" show-password required autocomplete="new-password" /><span class="field-hint">至少 12 个字符，UTF-8 编码不超过 72 字节。</span></el-form-item>
-        <el-form-item label="角色"><el-select v-model="staff.role" class="full-width"><el-option v-for="role in roleChoices" :key="role" :label="roleNames[role]" :value="role" /></el-select></el-form-item>
-        <el-button type="primary" native-type="submit" :loading="busy" class="full-width">创建账号</el-button>
+    <el-dialog v-model="creatingStaff" title="Create account" width="min(460px, 92vw)" :close-on-click-modal="false" @closed="staff.password = ''">
+      <el-form label-position="top" novalidate @submit.prevent="createStaff">
+        <el-form-item label="Name"><el-input v-model="staff.display_name" maxlength="80" required autocomplete="off" /></el-form-item>
+        <el-form-item label="Email"><el-input v-model="staff.email" type="email" maxlength="254" required autocomplete="off" /></el-form-item>
+        <el-form-item label="Initial password"><el-input v-model="staff.password" type="password" show-password required autocomplete="new-password" /><span class="field-hint">At least 12 characters; no more than 72 UTF-8 bytes.</span></el-form-item>
+        <el-form-item label="Role"><el-select v-model="staff.role" class="full-width"><el-option v-for="role in roleChoices" :key="role" :label="roleNames[role]" :value="role" /></el-select></el-form-item>
+        <el-button type="primary" native-type="submit" :loading="busy" class="full-width">Create account</el-button>
       </el-form>
     </el-dialog>
   </div>

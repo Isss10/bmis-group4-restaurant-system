@@ -109,7 +109,7 @@ import {
   VisualMapComponent,
 } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
-import axios from 'axios'
+import { ApiError, customerSession } from '../customerSession'
 
 echarts.use([
   BarChart,
@@ -157,34 +157,39 @@ const fetchDashboardData = async () => {
   errorMessage.value = ''
 
   try {
-    const token = localStorage.getItem('token')
-    const headers = token ? { Authorization: `Bearer ${token}` } : {}
-    const baseUrl = '/api/v1/analytics'
-    const params = dateRange.value
-      ? { start_date: dateRange.value[0], end_date: dateRange.value[1] }
-      : {}
+    const baseUrl = '/analytics'
+    const params = new URLSearchParams()
+    if (dateRange.value?.[0]) params.set('start_date', dateRange.value[0])
+    if (dateRange.value?.[1]) params.set('end_date', dateRange.value[1])
+    const query = params.toString()
+    const suffix = query ? `?${query}` : ''
 
-    const [summaryRes, revenueRes, turnoverRes, heatmapRes] = await Promise.all([
-      axios.get(`${baseUrl}/summary`, { headers, params }),
-      axios.get(`${baseUrl}/revenue`, { headers, params }),
-      axios.get(`${baseUrl}/table-turnover`, { headers, params }),
-      axios.get(`${baseUrl}/demand-heatmap`, { headers, params })
+    // Use the shared membership session so cookie restoration, in-memory
+    // bearer tokens, CSRF-aware refresh and cross-tab session changes stay
+    // consistent with the sign-in flow introduced in PR #86.
+    const [summary, revenue, turnover, heatmap] = await Promise.all([
+      customerSession.request(`${baseUrl}/summary${suffix}`),
+      customerSession.request(`${baseUrl}/revenue${suffix}`),
+      customerSession.request(`${baseUrl}/table-turnover${suffix}`),
+      customerSession.request(`${baseUrl}/demand-heatmap${suffix}`)
     ])
 
     if (requestId !== activeRequestId) return
 
-    overview.value = summaryRes.data.data || {}
+    overview.value = summary || {}
 
-    renderRevenueChart(revenueRes.data.data || [])
-    renderTurnoverChart(turnoverRes.data.data || [])
-    renderHeatmapChart(heatmapRes.data.data || [])
+    renderRevenueChart(revenue || [])
+    renderTurnoverChart(turnover || [])
+    renderHeatmapChart(heatmap || [])
   } catch (error) {
     if (requestId === activeRequestId) {
       overview.value = {}
       renderRevenueChart([])
       renderTurnoverChart([])
       renderHeatmapChart([])
-      errorMessage.value = 'Unable to load dashboard data. Check your connection and manager access, then retry.'
+      errorMessage.value = error instanceof ApiError
+        ? error.message
+        : 'Unable to load dashboard data. Check your connection and manager access, then retry.'
       console.error('Dashboard data fetch failed:', error)
     }
   } finally {
