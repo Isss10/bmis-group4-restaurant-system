@@ -1,21 +1,38 @@
 # 5. Database Design
 
-Author: M8 (YUANYUAN XUE). Implementation baseline: main `20c9435` plus
-`m8_dining_tables`. Acceptance evidence: [M8 verification](../testing/member8/2026-12-10.md).
+**Author** YUANYUAN XUE (M8)
 
-## 5.1 Platform and storage engine
+**Requirements covered** FR-RES-02, FR-RES-03, FR-RES-04, FR-RES-05, FR-RES-08,
+FR-ORD-03, FR-ANA-02, NFR-01, NFR-05 and NFR-07.
 
-The system stores reservations, orders, membership and review data in self-hosted
-MySQL 8 with InnoDB. InnoDB provides transactions, row locks and unique indexes;
-these are required for concurrent booking, rather than optional optimizations.
-The dining catalogue uses utf8mb4 so table labels and zone names can contain Chinese
-text. SQLite supports isolated unit tests and migration reversibility checks; it
-does not substitute for MySQL evidence about locking or generated columns.
+## 5.1 Overview and choice of isolation level
 
-Connections explicitly select READ COMMITTED and strict SQL mode. Under READ
-COMMITTED, a lock on an existing reservation serializes updates, but a query for
-a missing reservation does not prevent two contenders from inserting. The unique
-active-slot key therefore supplies a distinct and necessary final safeguard.
+Two guests can see the same free table at 19:00. Both may submit valid requests,
+but only one can hold the slot. A third guest looking at tomorrow's availability
+should still be able to book that table. The database must distinguish the
+physical resource, the time of a visit and the temporary right to occupy it.
+
+MySQL 8 stores the records in InnoDB tables. SQLAlchemy maps the business
+entities to those tables and Alembic versions the schema. The dining catalogue
+uses utf8mb4 for multilingual table labels and zones. The Docker configuration
+sets READ COMMITTED at server startup and the connection setup explicitly selects
+it for each MySQL session (NFR-07).
+
+A plain read at READ COMMITTED sees a snapshot of committed data as of that
+statement. If one transaction inserts a hold and then rolls back, another
+guest's ordinary availability query never sees that provisional hold. If the
+first transaction commits instead, a later query in the same session can see
+the new booking. This is useful for short searches followed by a separate
+booking request. A consistent snapshot across every read would still be out of
+date by the time a guest decided to book.
+
+READ UNCOMMITTED would allow a provisional change to influence a search.
+REPEATABLE READ can retain an earlier snapshot across ordinary reads, and
+InnoDB can take additional gap locks during locking range searches. SERIALIZABLE
+can introduce contention even between reads and writes. With READ COMMITTED,
+ordinary searches for a missing slot do not reserve the gap. Non-repeatable
+reads and phantoms remain possible. Section 5.5 explains how the write path
+handles this trade-off without relying on a previous search result.
 
 ## 5.2 Physical relationships
 
@@ -36,6 +53,8 @@ erDiagram
     POINTS_LEDGER ||--o{ POINTS_ALLOCATIONS : spent_entry
 ```
 
+**Figure 5.1. Foreign keys between the principal tables**
+
 `dining_tables.id` and `reservations.table_id` are logically related, but the
 current reservation column has no physical catalogue foreign key. Historical
 bookings can therefore contain IDs absent from the catalogue. The M8 migration
@@ -44,6 +63,8 @@ adds the catalogue without silently rejecting or rewriting those bookings.
 and audit updates are coordinated by application transactions.
 
 ## 5.3 Principal table specifications
+
+**Table 5.1. Principal tables and integrity rules**
 
 | Entity | Stored data and constraints | Purpose |
 | --- | --- | --- |
@@ -72,34 +93,84 @@ preflight proves that each stored float identifies one unique cent amount.
 Ambiguous values block before DDL and require original-source reconciliation.
 See [DB-03 and local-file migration](../testing/member8/DB03-AND-LEGACY-MIGRATION.md).
 
-## 5.4 Discrete slot grid
+## 5.4 Discrete slot grid and validation
 
 Reservations identify a table and discrete slot with `table_id`, `slot_date` and
 `slot_start`; the service validates the 30-minute grid. Unlike an arbitrary time
 range, this representation can participate in an indexed uniqueness invariant.
 No extra `time_slots` table is declared by the current schema.
 
-## 5.5 Concurrency correctness
+The service checks the time grid and the allowed state transitions before
+accepting a change. Database constraints independently enforce structural
+rules such as positive seating capacity. A valid time and a valid party size
+can still be submitted by two different people for the same slot. Validation
+alone cannot decide which request should succeed.
 
-The database layer supplies three complementary mechanisms. First, the booking
-critical section and its audit event share a transaction, so a failed booking
-cannot leave a partial business write. `SELECT FOR UPDATE` serializes edits to
-existing rows. Second, SQLAlchemy uses `reservations.version` as its
-`version_id_col`: a stale update matches zero rows and raises `StaleDataError`,
-which the service translates to code 20004. This prevents lost status updates.
+## 5.5 Three layers of booking protection (FR-RES-03, NFR-01)
 
-Third, `uq_active_reservation` uniquely indexes the generated `active_slot_key`.
-The key concatenates table, date and start time for HELD, CONFIRMED and SEATED
-rows, and becomes NULL for terminal rows. Multiple NULL values are allowed, so
-cancellation or completion releases the slot while retaining booking history.
-Two simultaneous inserts for the same active slot collide even if both passed
-the earlier availability check. The service translates the unique violation to
-code 20001. The guarantee is not attributed to optimistic locking alone: an
-optimistic version protects existing rows, not competing new inserts.
+Figure 5.2 separates the two races. An edit targets a reservation that already
+exists. A new booking can race before there is any reservation to lock. The
+repository keeps the business write and its audit record in one transaction,
+so a rollback cannot leave a successful booking event for a failed insert
+(FR-RES-08, NFR-05).
 
-MySQL verification includes the existing 50-contender booking test and the
-ordering suite's two-session stale-write test. Final run results are recorded in
-the M8 acceptance note, rather than inferred from historical CI screenshots.
+```mermaid
+flowchart TD
+    A["Validated request"] --> B["1. Lock matching rows and check current state"]
+    B --> C{"Operation"}
+    C -->|Update| D["2. Compare the stored version"]
+    D -->|Stale| E["Roll back: 20004"]
+    D -->|Current| F["3. Enforce the unique active slot"]
+    C -->|Insert| F
+    F -->|Duplicate| G["Roll back: 20001"]
+    F -->|Valid| H["Commit the change and its audit record"]
+```
+
+**Figure 5.2. Protection against concurrent edits and competing bookings**
+
+**Layer 1 — lock the existing row.** Suppose a waiter is seating a party while
+another operator tries to cancel the same booking. A locking read holds the
+reservation until the first transaction finishes. The second operator's request
+then checks the transition against the resulting state. Without the lock,
+both operators could make their decisions from the same old status. A version
+check could still reject one write, but only after both had worked on that
+assumption. The lock also coordinates the release of lapsed holds with a new
+booking for that slot.
+
+**Layer 2 — detect stale edits.** A lock starts when acquired. It cannot tell
+whether an object loaded earlier has already gone stale. If two sessions
+load version 4 and one commits version 5, the other session's version-4 update
+matches no row. SQLAlchemy reports a stale write and the service returns
+20004. Without the version predicate, an update based on an earlier read could
+overwrite a committed change after waiting for a lock. Slot uniqueness would
+still hold because both edits affect the same reservation.
+
+**Layer 3 — enforce uniqueness for active bookings.** When two guests request
+an empty slot, neither has an existing row to lock or a version to compare.
+Both may pass the occupancy check. The generated column `active_slot_key`
+combines the table, date and start time for HELD, CONFIRMED and SEATED rows.
+The unique index `uq_active_reservation` allows only one such key. If the
+first insert commits, a competing insert fails and the service returns 20001.
+Without this index, both bookings could commit.
+
+For COMPLETED, CANCELLED, EXPIRED and NO_SHOW rows the generated key is NULL.
+MySQL allows multiple NULL entries in the unique index. A cancellation therefore
+frees the slot for another party while the original row remains available for
+reporting. A permanent unique key on table and time alone would prevent rebooking.
+
+**Table 5.2. Expected results for independent concurrency checks**
+
+| Scenario | Observable result |
+| --- | --- |
+| Two operators changing the same row | The second transition is checked against the current state |
+| An older session writes a superseded version | Error 20004 and no lost update |
+| 50 guests request one free slot | One success, 49 conflicts with code 20001 and one active row |
+| A new guest books after cancellation | One new active row and the earlier terminal record |
+
+The [MySQL verification record](../testing/member8/2026-12-10.md) covers the
+ten-round booking race and the two-session stale-write test. SQLite unit tests
+exercise the business rules separately. The distinction matters because the
+locking behaviour under evaluation belongs to InnoDB.
 
 ## 5.6 Seat holds and expiry
 
@@ -151,19 +222,13 @@ reservation links and order-price snapshots. Searches did not identify an
 accessible original legacy dataset, so the supplied migration example is
 explicitly synthetic; unseen original-data conversion is not claimed.
 
-## 5.9 Demonstration seed and limitations
+## 5.9 Interpretation of demonstration data
 
-M8 seeds five named tables: three available, one occupied and one inactive.
-This produces 3 available tables and 4 operational tables with 20 operational
-seats. Re-running the seed inserts zero records and preserves edited table
-status. The seed is explicitly a small demonstration catalogue, not evidence
-that the earlier proposed large historical dataset was delivered.
-
-DB-02 concerns timestamp default expressions; insertion behavior was verified.
-DB-03 ordering-money storage is fixed by a separate guarded migration, with
-original-value reconciliation still required if the preflight detects ambiguous
-legacy floats. The acceptance notes distinguish these outcomes from the
-dining-table creation migration and from migration of any original data file.
-The original remote member8 branch also contained deleted shared migrations and
-tracked environment files; the repair is based on current main and carries only
-reviewable source, tests and documentation.
+The small catalogue fixture illustrates why a dashboard and an availability
+screen can show different counts. It contains three available tables, one
+occupied table and one inactive table. A customer sees three available tables.
+The manager counts four operational tables with 20 seats. For eight seatings in
+one day the turnover is therefore 2.0 seatings per operational table. Using
+only the three free tables would inflate this figure to 2.67 and make it change
+whenever a party sat down. A catalogue alone supplies the denominator. The
+numerator and the hourly demand distribution require dated reservations.
