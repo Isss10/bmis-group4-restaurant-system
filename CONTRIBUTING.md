@@ -186,7 +186,9 @@ test(concurrency): verify only one of 50 simultaneous bookings succeeds
 
 1. Push your branch and click **Compare & pull request**.
 2. Fill in the PR template: what changed, why, how to verify, and which proposal objective it serves.
-3. **CI must pass.** It runs lint, unit tests, integration tests and coverage on every PR.
+3. **CI must pass.** It runs repo hygiene (including the nested-copy guard), lint, security scan,
+   unit tests, integration tests and coverage, the frontend build, the Docker build, and the
+   model-discovery guard on every PR. See §6.1 for the two guards and how to run them locally.
 4. Request a review from at least one teammate — ideally whoever owns the adjacent module.
 5. Address review comments by pushing new commits to the same branch (the PR updates automatically).
 6. After approval, merge with **Squash and merge**, then delete the branch.
@@ -201,6 +203,64 @@ test(concurrency): verify only one of 50 simultaneous bookings succeeds
 - [ ] Public REST endpoints documented in `docs/api/`
 - [ ] Back-office changes write audit log entries
 - [ ] PR is small enough to review (< 400 changed lines where practical)
+
+### 6.1 Two CI guards you can trip without writing a single line of bad logic
+
+Both exist because of real incidents in this repository. Read this before your first upload.
+
+**Model discovery — every module under `src/` must import.**
+Alembic builds its view of the schema by importing every module under `src/`
+(`src/data/model_discovery.py`). A module that fails to import is invisible to
+autogenerate, which then proposes a migration that *drops* its table — so import failures are
+fatal by design. If you add a model file whose imports are broken (e.g. `from .base import Base`
+when no `base.py` exists in that directory), the `Model discovery` job fails and names your file:
+
+```
+FAIL: 1 of 37 module(s) under src/ do not import.
+  src.models.reservation
+    ModuleNotFoundError: No module named 'src.models.base'
+```
+
+Run it yourself before pushing:
+
+```bash
+APP_ENVIRONMENT=testing APP_JWT_SECRET_KEY=local-only \
+APP_DB_NAME=restaurant_test PYTHONPATH=. \
+python scripts/check_model_imports.py
+```
+
+Fix the module. Do not ask for it to be skipped — an unimportable model is exactly what this
+guard is protecting the migration chain from. Models belong under `src/data/schema/` or
+`src/application/<module>/`, next to the existing `Base` from `src.data.database` — do not create
+a parallel `src/models/` tree.
+
+**Nested project copies — never upload a second copy of the project into the root.**
+Dragging a folder onto GitHub's web UI ("Add files via upload") commits a whole second copy of
+the project under a new root directory. The hygiene job now fails on any such directory: one
+that sits outside the project's own top-level folders (`src`, `tests`, `docs`, `deploy`,
+`frontend`, `scripts`, `.github`) and contains project markers (`alembic.ini`, `pyproject.toml`,
+`requirements*.txt`, `package.json`, `Dockerfile`, `docker-compose.yml`, `README.md`,
+`CONTRIBUTING.md`) or both a `src/` and a `tests/` tree.
+
+Why it is blocked rather than tolerated: code inside the copy is never imported, collected or
+built, so the feature does not exist in the running application while every other CI job still
+reports green; migration revision IDs inside the copy collide with the real Alembic chain; and
+the files stay in every future clone forever. This is not hypothetical — PR #24 uploaded 82
+files this way, the loyalty module existed only inside the copy, and it took PR #42 to move it
+into the real tree and delete the copy.
+
+The right way to deliver files: branch from current `main` in a git client, put files where they
+belong (models → `src/data/schema/` or `src/application/<module>/`; migrations →
+`src/data/migration/versions/` with `down_revision` pointing at the current head; tests →
+`tests/unit/` or `tests/integration/`), commit, push, open a PR. Check locally with:
+
+```bash
+bash scripts/check_nested_project_copy.sh
+```
+
+The same script also warns (without failing) about loose files in the repository root such as
+`schema.sql`: the schema's single source of truth is the Alembic chain, and notes or scratch SQL
+are not code — keep them out of the repository.
 
 ---
 
@@ -263,6 +323,8 @@ git rebase --continue
 - Personal data of real people
 - IDE settings, `node_modules/`, build output, database dumps, log files
 - Large binaries (videos, presentation recordings) — use the course submission channel instead
+- A second copy of the project uploaded into the repository root (CI blocks this — see §6.1)
+- Notes, scratch SQL or half-finished snippets committed as root-level files (CI warns — see §6.1)
 
 `.gitignore` already covers the common cases. If you find something missing, add it in a
 `chore:` commit.

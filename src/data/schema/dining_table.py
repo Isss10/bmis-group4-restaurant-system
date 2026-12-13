@@ -1,12 +1,19 @@
-from pydantic import BaseModel
-from typing import Optional
+"""Read-only dining-table API payloads."""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
 
 class DiningTableOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     table_no: str
-    zone: Optional[str]
+    zone: str | None
     seats: int
-    status: str
+    status: Literal["available", "occupied", "inactive"]
 
-    class Config:
-        from_attributes = True
+
+class DiningTableCount(BaseModel):
+    available_count: int

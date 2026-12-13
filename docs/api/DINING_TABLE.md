@@ -1,23 +1,43 @@
-# Dining Table 餐桌接口说明
-## 接口地址
-`GET /dining-tables`
+# Dining table API (M8)
 
-## 返回字段定义
-| 字段 | 类型 | 说明 |
-| ---- | ---- | ---- |
-| id | int | 餐桌主键 |
-| table_no | str | 桌号 |
-| zone | str | null | 区域标识，为空代表未划分区域 |
-| seats | int | 座位数量 |
-| status | str | 餐桌状态 |
+Both endpoints require a valid bearer access token (customer, waiter, manager or
+admin). They use the shared response envelope and the versioned API prefix.
 
-## 业务规则
-1. **zone 区域规则**
-   用于区域统计、区域预约筛选；由业务录入划分，无固定枚举。
-2. **桌位总数统计口径**
-   统计时读取全部有效餐桌记录，后续可根据业务需求增加过滤条件。
-3. **status 状态约定**
-   由后端业务维护，供翻台率、预约功能判断占用/空闲。
+| Method and path | `data` | Meaning |
+| --- | --- | --- |
+| `GET /api/v1/dining-tables/available` | Array of table objects | Catalogue rows whose status is exactly `available`, ordered by ID |
+| `GET /api/v1/dining-tables/available-count` | `{"available_count": 3}` | SQL count of the same rows; zero for an empty catalogue |
 
-## M6 使用说明
-M6 翻台率、区域预约统计，直接调用该接口获取全部桌位基础数据。
+Table objects contain `id` (integer), `table_no` (string), `zone` (string or null),
+`seats` (positive integer) and `status` (`available`, `occupied`, `inactive`).
+
+Example count response:
+
+```json
+{
+  "code": 0,
+  "message": "ok",
+  "data": {"available_count": 3},
+  "request_id": "example-request",
+  "timestamp": "2026-12-10T08:00:00Z"
+}
+```
+
+Missing authentication returns HTTP 401 / code 30001. These read-only endpoints
+do not modify catalogue status. They do not answer whether a particular future
+reservation slot is free; that remains the reservation module's responsibility.
+
+## M6 integration
+
+The two availability endpoints count only `available`. The merged M6 analytics
+reader intentionally counts **available + occupied** as operational tables and
+excludes `inactive` when calculating turnover and zone capacity. An occupied table
+still contributes to the restaurant's capacity. Do not use `available_count` as
+the turnover denominator. This documents the behavior of main at `20c9435`,
+including `tests/unit/test_dining_table_analytics.py`; it differs from the older
+chat description that excluded occupied tables from turnover.
+
+M6 reads `dining_tables` through its existing SQL reader. Once the migration has
+run, no adapter or frontend change is required. The five-row seed gives 3 available
+tables, 4 operational tables and 20 operational seats. The inactive private table
+is excluded from capacity. See [schema contract](../contracts/schema.md).

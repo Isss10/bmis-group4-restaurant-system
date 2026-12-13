@@ -1,38 +1,78 @@
-### dining_tables 餐桌表
-| 字段 | 类型 | 约束 | 说明 |
-| ---- | ---- | ---- | ---- |
-| id | int | primary key | 自增主键 |
-| table_no | str | not null, unique | 桌号，业务唯一标识 |
-| zone | str | | 区域，用于区域统计、筛选 |
-| seats | int | not null | 最大座位容量，用于区域容量统计 |
-| status | str | not null | 餐桌状态：available / occupied / inactive |
+# M8 schema contract
 
-### 业务规则
-- zone：业务录入划分，无固定枚举，用于区域统计、区域预约筛选
-- 统计口径：统计总数时，**inactive 停用桌不计入翻台率分母**
-- status：用于翻台率计算、预约判断桌位占用状态
+The committed Alembic chain is the deployment authority; ORM metadata describes
+the target schema. Root `schema.sql` / `schema.sql.txt` are historical drafts.
 
-### 权威说明
-本表权威来源：代码内 SQLAlchemy 模型。
-当前 Alembic 自动迁移受其他模块报错阻塞，待其余模块问题修复后，再生成正式迁移版本；schema.sql 为旧草稿，不作为表结构基准，本表以 SQLAlchemy 模型为准。
+## dining_tables
 
-> 下方为 SQLite 输出，MySQL 可直接兼容执行；如需严格 MySQL 风格，将 `INTEGER` 替换为 `INT`。
+| Column | SQL type | Constraints / default |
+| --- | --- | --- |
+| id | INTEGER | Primary key, autoincrement |
+| table_no | VARCHAR(20) | NOT NULL, unique (`uq_dining_tables_table_no`) |
+| zone | VARCHAR(50) | Nullable; free-form zone, null means unassigned |
+| seats | INTEGER | NOT NULL, CHECK seats > 0 |
+| status | VARCHAR(20) | NOT NULL, server and ORM default `available`; CHECK in available / occupied / inactive |
 
-```sql
-CREATE TABLE dining_tables (
-    id INTEGER NOT NULL,
-    table_no VARCHAR(20) NOT NULL,
-    zone VARCHAR(50),
-    seats INTEGER NOT NULL,
-    status VARCHAR(20) NOT NULL,
-    PRIMARY KEY (id),
-    CONSTRAINT uq_dining_tables_table_no UNIQUE (table_no)
-);
+Migration `m8_dining_tables` follows `e72085d06f5b`. Upgrade creates only this
+table with InnoDB / utf8mb4; downgrade drops only this table. All earlier migration
+files are retained unchanged. Model discovery remains automatic and fails on
+import errors; no model skip list is introduced.
 
-INSERT INTO dining_tables (table_no, zone, seats, status)
-VALUES
-('A01', 'main', 2, 'available'),
-('A02', 'main', 4, 'available'),
-('B01', 'terrace', 6, 'available'),
-('B02', 'terrace', 8, 'occupied'),
-('C01', 'private', 10, 'inactive');
+`reservations.table_id` is currently an integer without a physical foreign key to
+this catalogue. This PR does not silently add a foreign key or rewrite historical
+reservation IDs. Import existing catalogue IDs before loading dependent records.
+
+## Counts and availability
+
+- Available catalogue: only `status = 'available'`.
+- Operational capacity / M6 turnover denominator: `available` and `occupied`;
+  exclude `inactive`.
+- Future slot availability: reservation service checks active reservations and
+  expired holds; catalogue status is not a replacement for that check.
+
+## Reproduce locally
+
+Use the project's Python 3.11 environment and configured disposable MySQL database:
+
+```bash
+python scripts/check_model_imports.py
+python -m alembic heads
+python -m alembic upgrade head
+python -m src.data.dining_table_seed
+python -m src.data.dining_table_seed  # inserts zero; preserves existing state
+```
+
+Do not run old uploaded migration snippets or use `create_all()` to substitute for
+Alembic. Do not stamp a partially migrated database as head. Back up an existing
+database before reconciling any manually created tables with the migration chain.
+
+## Local CSV migration
+
+The importer accepts UTF-8 (with optional BOM), preserves IDs and treats the whole
+file as one transaction. Required headers: `id,table_no,seats`; optional headers:
+`zone,status`. Omit status to use `available`; blank zone becomes null. Other
+headers, invalid values and duplicate IDs or table numbers fail validation.
+
+```csv
+id,table_no,seats,zone,status
+42,A42,4,main,available
+43,B43,6,,occupied
+```
+
+```bash
+python -m src.data.dining_table_import /path/to/tables.csv          # dry-run, rollback
+python -m src.data.dining_table_import /path/to/tables.csv --apply  # commit
+```
+
+Identical existing records are skipped. A conflicting ID, table number or field
+aborts the import; existing rows are never overwritten. Run this on a quiescent
+database, before demo seeding, to avoid mixing real IDs with generated demo IDs.
+No original legacy dataset was supplied, so an actual old-data conversion cannot
+be claimed from the synthetic CSV regression tests.
+
+## Existing drift outside this migration
+
+DB-02 timestamp-default spelling and DB-03 Float versus Numeric money columns
+must be assessed separately. The dining migration contains no unrelated ALTER,
+DROP, timestamp normalization or money conversion. Evidence and remaining limits
+are recorded in [M8 acceptance](../testing/member8/2026-12-10.md).

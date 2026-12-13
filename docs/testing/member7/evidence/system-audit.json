@@ -1,0 +1,155 @@
+{
+  "checks": {
+    "GET /api/v1/analytics/demand-heatmap": true,
+    "GET /api/v1/analytics/no-show-rate": true,
+    "GET /api/v1/analytics/recommendations": false,
+    "GET /api/v1/analytics/revenue": true,
+    "GET /api/v1/analytics/summary": true,
+    "GET /api/v1/analytics/table-turnover": true,
+    "GET /api/v1/membership/coupons": true,
+    "GET /api/v1/membership/me": true,
+    "GET /api/v1/membership/points": true,
+    "GET /api/v1/membership/tiers": true,
+    "GET /api/v1/orders/menu": true,
+    "GET /api/v1/orders/menu/{id}": false,
+    "GET /api/v1/orders/{id}": true,
+    "GET /api/v1/reservations": true,
+    "GET /api/v1/reservations/availability": true,
+    "GET /api/v1/reviews": false,
+    "GET /api/v1/reviews/moderation": false,
+    "GET /api/v1/staff/orders": true,
+    "GET /api/v1/staff/reservations": true,
+    "PATCH /api/v1/orders/{id}/status": false,
+    "PATCH /api/v1/reservations/{id}/status": true,
+    "PATCH /api/v1/reviews/{id}/moderation": false,
+    "PATCH /api/v1/staff/orders/{id}": true,
+    "PATCH /api/v1/staff/reservations/{id}": true,
+    "PATCH /api/v1/users/{id}/role": true,
+    "PATCH /api/v1/users/{id}/status": true,
+    "POST /api/v1/auth/login": true,
+    "POST /api/v1/auth/logout": true,
+    "POST /api/v1/auth/refresh": true,
+    "POST /api/v1/auth/register": true,
+    "POST /api/v1/membership/admin/points/adjust": true,
+    "POST /api/v1/membership/admin/points/expire": true,
+    "POST /api/v1/membership/coupons": true,
+    "POST /api/v1/membership/coupons/issue": true,
+    "POST /api/v1/membership/coupons/quote": true,
+    "POST /api/v1/membership/coupons/redeem": true,
+    "POST /api/v1/membership/events/orders/{id}/completed": true,
+    "POST /api/v1/membership/points/redeem": true,
+    "POST /api/v1/membership/tiers": true,
+    "POST /api/v1/orders": true,
+    "POST /api/v1/reservations/expire-holds": true,
+    "POST /api/v1/reservations/{id}/confirm": true,
+    "POST /api/v1/users": true,
+    "analytics reflects completed sale": true,
+    "completed member order earns points": true,
+    "completed order review": true,
+    "completion replay preserves balance": true,
+    "login and identity": true,
+    "reservation visible to staff": true,
+    "review ranking envelope timestamp": false,
+    "second booking conflicts": true,
+    "server prices order": true,
+    "unmoderated rating excluded from public ranking": false
+  },
+  "observed": {
+    "analytics_after": {
+      "availability": {
+        "demand_heatmap": true,
+        "no_show_rate": true,
+        "orders": true,
+        "revenue": true,
+        "table_turnover": false
+      },
+      "avg_turnover": null,
+      "noshow_rate": null,
+      "total_orders": 1,
+      "total_reservations": 0,
+      "total_revenue": 50.0
+    },
+    "analytics_before": {
+      "availability": {
+        "demand_heatmap": true,
+        "no_show_rate": true,
+        "orders": true,
+        "revenue": true,
+        "table_turnover": false
+      },
+      "avg_turnover": null,
+      "noshow_rate": null,
+      "total_orders": 0,
+      "total_reservations": 0,
+      "total_revenue": 0.0
+    },
+    "duplicate_http": 409,
+    "points": 5
+  },
+  "timings_ms_p50_p95": {
+    "analytics/1": [
+      16.29,
+      20.04
+    ],
+    "analytics/100": [
+      13.55,
+      18.04
+    ],
+    "identity/1": [
+      7.11,
+      9.06
+    ],
+    "identity/100": [
+      6.88,
+      8.06
+    ],
+    "membership/1": [
+      14.28,
+      26.78
+    ],
+    "membership/100": [
+      13.47,
+      28.69
+    ],
+    "menu/1": [
+      6.4,
+      8.69
+    ],
+    "menu/100": [
+      8.73,
+      10.73
+    ],
+    "order/1": [
+      11.26,
+      15.15
+    ],
+    "order/100": [
+      7.92,
+      24.3
+    ],
+    "ranking/1": [
+      6.34,
+      7.94
+    ],
+    "ranking/100": [
+      6.42,
+      13.44
+    ],
+    "staff/orders/1": [
+      8.08,
+      10.28
+    ],
+    "staff/orders/100": [
+      11.23,
+      13.81
+    ],
+    "staff/reservations/1": [
+      9.86,
+      14.15
+    ],
+    "staff/reservations/100": [
+      8.59,
+      11.47
+    ]
+  }
+}

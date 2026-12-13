@@ -53,13 +53,13 @@ transactional consistency.
 
 | Commitment | Status | Where |
 |---|---|---|
-| Three-tier architecture with a **documented REST API** | ✅ framework in place | `docs/design/ARCHITECTURE.md`, `docs/api/openapi.json` |
-| Unit / integration / concurrency tests with **coverage reports** | 🟡 unit 184 passing (80.5% coverage); integration & concurrency pending | `tests/` |
-| **CI running on every pull request** | ✅ live | `.github/workflows/ci.yml` |
-| **OWASP Top 10** hardening | 🟡 framework-level controls done; per-endpoint validation pending | `src/common/`, `ARCHITECTURE.md` §10 |
-| **Audit logs** for back-office changes | ✅ implemented, not yet wired to module endpoints | `src/common/audit.py` |
-| **Docker** deployment | ✅ configured, not yet smoke-tested | `deploy/docker/` |
-| A **user manual** covering all modules | ⬜ not started (due 04 Dec) | `docs/user-manual/` |
+| Three-tier architecture with a **documented REST API** | ✅ all six module routers mounted; OpenAPI archived | `docs/design/ARCHITECTURE.md`, `docs/api/openapi.json` |
+| Unit / integration / concurrency tests with **coverage reports** | ✅ **573** unit tests at **90.4 %** coverage; **19** integration & concurrency tests against a real MySQL 8.0 | `tests/` |
+| **CI running on every pull request** | ✅ live — 8 blocking jobs, including frontend type-check and build | `.github/workflows/ci.yml` |
+| **OWASP Top 10** hardening | ✅ A01–A10 reviewed with per-endpoint evidence; the two A09 audit gaps closed | `src/common/`, `docs/design/OWASP_TOP10_HARDENING.md` |
+| **Audit logs** for back-office changes | ✅ wired to the module endpoints (order status, review moderation) | `src/common/audit.py` |
+| **Docker** deployment | ✅ built and smoke-tested in CI (`/health` must answer) | `deploy/docker/` |
+| A **user manual** covering all modules | ✅ five modules, illustrated, in Chinese and English (10 chapters each) | `docs/user-manual/` |
 
 ### Technology stack
 
@@ -112,10 +112,8 @@ CI, the Dockerfile and every module's imports depend on it.
 │   └── user-manual/           # User manual covering all modules
 ├── src/
 │   ├── presentation/          # Tier 1 — UI & entry points
-│   │   ├── web/               #   Customer-facing web app
-│   │   ├── staff/             #   Restaurant staff backend UI
-│   │   ├── manager/           #   Manager analytics dashboard
-│   │   └── api/               #   REST API controllers / routes
+│   │   ├── api/               #   REST API controllers / routes
+│   │   └── membership/        #   Standalone membership auth entry (Member10)
 │   ├── application/           # Tier 2 — Business logic, one folder per module
 │   │   ├── reservation/
 │   │   ├── ordering/
@@ -126,6 +124,7 @@ CI, the Dockerfile and every module's imports depend on it.
 │       ├── schema/            #   DDL, tables, constraints, indexes
 │       ├── migration/         #   Migrations & local-file data import
 │       └── repository/        #   Repository / DAO layer
+├── frontend/                  # Vue 3 app — menu, booking, staff desk, manager dashboard
 ├── tests/
 │   ├── unit/
 │   ├── integration/
@@ -157,23 +156,25 @@ src/common/audit.py         AuditLog table + record_audit() with automatic
 src/data/database.py        Engine/session, lock_for_update() (SELECT … FOR UPDATE)
                             and StaleDataError handling — the Objective (d) toolkit.
 src/presentation/api/main.py  App factory, /health, /api/v1/auth/me, OpenAPI docs.
-tests/unit/                 184 passing tests, 80.5% coverage of src/.
+tests/unit/                 573 passing tests, 90.4% coverage of src/.
 deploy/docker/              Multi-stage Dockerfile + docker-compose with MySQL 8.0.
 ```
 
-**What is still a placeholder** — each is owned by a named person in §6:
+**Every module is implemented.** The table below used to list each module as an empty
+placeholder waiting for its owner; that is no longer true, so it now records where each
+one actually landed and what proves it:
 
-| Path | Waiting for | Owner |
+| Path | Delivered | Proof |
 |---|---|---|
-| `src/application/reservation/` | booking service, seat holds, state machine | KEYING CHEN |
-| `src/application/ordering/` | menu browsing, order submission | ZIHAN ZHU |
-| `src/application/membership/` | registration/login, points, tiers, coupons | RONG CONG, GEMAN MENG |
-| `src/application/review/` | order-verified reviews, Bayesian ranking, moderation | RUNYI PENG |
-| `src/application/analytics/` | dashboard aggregates, hybrid recommender | HUANPAI LI |
-| `src/data/schema/` | the ORM models for every table | YUANYUAN XUE |
-| `src/presentation/{web,staff,manager}/` | the three Vue SPAs | module owners |
-| `tests/integration/`, `tests/concurrency/` | DB-backed tests; the concurrent-booking test | GEMAN MENG, JIAYI TAN |
-| `docs/testing/`, `docs/user-manual/` | concurrency test report, user manual | GEMAN MENG + JIAYI TAN |
+| `src/application/reservation/` | booking service, seat holds with expiry, seven-state state machine | `tests/unit/test_reservation_repository.py`, `tests/concurrency/test_concurrent_booking.py` |
+| `src/application/ordering/` | menu browsing, order submission, status transitions | `tests/unit/test_ordering_api.py`, `test_order_status_machine.py` |
+| `src/application/membership/` | registration/login, points ledger, tiers, coupons | `tests/unit/test_membership_*.py`, `tests/integration/test_membership_mysql.py` |
+| `src/application/review/` | order-verified reviews, Bayesian ranking, moderation queue | `tests/unit/test_review_submission.py`, `test_review_schema.py` |
+| `src/application/analytics/` | dashboard aggregates, hybrid recommender | `tests/unit/test_analytics_*.py`, `test_hybrid_recommendation.py` |
+| `src/data/schema/` | the ORM models for every table | `tests/unit/test_migration_completeness.py`, migration chain in CI |
+| `frontend/` | the Vue 3 app: menu, booking, staff desk, manager dashboard | CI `Frontend (Vue 3)` job — type-check and build are blocking |
+| `tests/integration/`, `tests/concurrency/` | 19 DB-backed tests on a real MySQL 8.0 | CI `Integration & concurrency tests` job |
+| `docs/testing/`, `docs/user-manual/` | per-member acceptance evidence; 10-chapter manual in CN and EN | `docs/testing/member4/`, `member7/`, `docs/user-manual/` |
 
 `docs/requirements/REQUIREMENTS.md` is the Phase-1 deliverable: use-case diagrams per module,
 numbered functional and non-functional requirements, the traceability matrix
@@ -263,7 +264,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 cp .env.example .env        # then generate your own secret — see the file
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 
-pytest                      # 184 unit tests, no database needed
+pytest                      # 573 unit tests, no database needed
 ruff check src tests && black --check src tests && mypy src
 ```
 
@@ -290,8 +291,9 @@ python scripts/export_openapi.py --output docs/api/openapi.json
 Re-run that after any change to a route, and commit the result — the archived
 `openapi.json` is what reviewers read when they cannot start the app.
 
-Module-level setup details (per-module environment variables, seeding data) will
-be added to [`docs/user-manual/`](docs/user-manual/) as the prototype takes shape.
+Module-level setup details (per-module environment variables, seeding data) are in
+[`docs/user-manual/`](docs/user-manual/), which documents all five modules in both
+Chinese and English.
 
 ### Membership authentication (Member10 / T4)
 

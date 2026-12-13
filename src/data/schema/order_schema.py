@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class DishSchema(BaseModel):
@@ -15,7 +15,7 @@ class DishSchema(BaseModel):
 
 class OrderItemCreateSchema(BaseModel):
     dish_id: int
-    quantity: int
+    quantity: int = Field(gt=0)
 
 
 class OrderItemSchema(BaseModel):
@@ -29,12 +29,14 @@ class OrderItemSchema(BaseModel):
 
 
 class OrderCreateSchema(BaseModel):
+    reservation_id: int | None = None
     customer_name: str
     items: list[OrderItemCreateSchema]
 
 
 class OrderSchema(BaseModel):
     id: int
+    reservation_id: int | None = None
     customer_name: str
     total_price: float
     status: str

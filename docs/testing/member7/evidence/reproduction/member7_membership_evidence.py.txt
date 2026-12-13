@@ -1,0 +1,380 @@
+"""M7 membership frontend acceptance for the local 45786b7 worktree.
+Uses the pinned pnpm version from repository CI, genuine UI registration/login
+and an isolated SQLite database. Produces an evidence ZIP even on test failure.
+No GitHub access, global npm installation or MySQL connection is required.
+"""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import zipfile
+from datetime import datetime
+from pathlib import Path
+from threading import Thread
+from urllib.parse import urlsplit
+
+ROOT = Path.cwd()
+BASELINE = "45786b7a2b55593b7dc4402532adf61794b1396a"
+BRANCH = "member7-final-acceptance"
+MEMBER = ROOT / "src/presentation/membership"
+PIN = "11.25.0"
+
+
+def git(*args):
+    return subprocess.check_output(
+        ["git", *args], cwd=ROOT, encoding="utf-8", errors="replace"
+    ).strip()
+
+
+def safety():
+    if git("branch", "--show-current") != BRANCH or git("rev-parse", "HEAD") != BASELINE:
+        raise RuntimeError("Unexpected branch or baseline; audit not started.")
+    if subprocess.run(["git", "diff", "HEAD", "--quiet"], cwd=ROOT).returncode:
+        raise RuntimeError("Tracked source changes detected; review first.")
+    if (ROOT / ".env").exists() or any(k.upper().startswith("APP_") for k in os.environ):
+        raise RuntimeError("Existing .env / APP_* settings detected; audit not started.")
+    if not (MEMBER / "pnpm-lock.yaml").is_file():
+        raise RuntimeError("Missing membership pnpm lockfile.")
+    if sys.version_info[:2] != (3, 11):
+        raise RuntimeError("Use the project Python 3.11 virtual environment.")
+
+
+def build(stage, result):
+    if not shutil.which("npm.cmd"):
+        raise RuntimeError("npm.cmd is unavailable.")
+    env = os.environ.copy()
+    env["npm_config_cache"] = str(ROOT.parent / "Member7-NpmCache")
+    env["npm_config_fetch_retries"] = "1"
+    env["npm_config_fetch_timeout"] = "60000"
+    env["CI"] = "true"
+
+    def command(name, args):
+        print(f"BUILD STEP: {name}", flush=True)
+        # Fixed command tokens only. No passwords or user-supplied arguments.
+        cmd = ["npm.cmd", "exec", "--yes", f"--package=pnpm@{PIN}", "--", "pnpm", *args]
+        with (stage / f"{name}.log").open("wb") as log:
+            completed = subprocess.run(
+                cmd, cwd=MEMBER, env=env, stdout=log, stderr=subprocess.STDOUT,
+                check=False,
+            )
+        result["build_exit_codes"][name] = completed.returncode
+        print(f"{name}: exit {completed.returncode}", flush=True)
+        return completed.returncode == 0
+
+    if not command("01_pnpm_version", ["--version"]):
+        return False
+    if not command("02_install", ["install", "--frozen-lockfile", "--store-dir",
+                                  "../../../../Member7-PnpmStore"]):
+        return False
+    command("03_type_check", ["type-check"])
+    command("04_unit_tests", ["test:unit"])
+    built = command("05_build", ["build"])
+    if subprocess.run(["git", "diff", "HEAD", "--quiet"], cwd=ROOT).returncode:
+        raise RuntimeError("Build changed tracked files; no browser test was started.")
+    return built and (MEMBER / "dist/index.html").is_file()
+
+
+def browser_audit(stage, result):
+    os.environ.update(
+        APP_ENVIRONMENT="testing",
+        APP_DB_NAME="member7_membership_ui_fixture",
+        APP_JWT_SECRET_KEY=secrets.token_urlsafe(48),
+        APP_RATE_LIMIT_ENABLED="false",
+        APP_CORS_ORIGINS="http://localhost:5173",
+    )
+    sys.path.insert(0, str(ROOT))
+
+    import uvicorn
+    from fastapi.responses import FileResponse
+    from fastapi.staticfiles import StaticFiles
+    from playwright.sync_api import expect, sync_playwright
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    import src.data.database as db
+    from src.common.config import get_settings
+    from src.common.security import hash_password
+    from src.data.model_discovery import import_all_models
+    from src.data.schema.membership import AuthPolicyLock, User
+    from src.presentation.api.main import create_app
+
+    def reject_external(*args, **kwargs):
+        raise RuntimeError("External database engine prohibited.")
+
+    db._build_engine = reject_external
+    import_all_models()
+    engine = create_engine(
+        "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}
+    )
+    factory = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
+    db._engine, db._session_factory = engine, factory
+    password = secrets.token_urlsafe(24)
+    admin_password = secrets.token_urlsafe(24)
+    staff_password = secrets.token_urlsafe(24)
+    customer_email = "member7.customer@example.com"
+    admin_email = "member7.admin@example.com"
+    staff_email = "member7.waiter@example.com"
+    checks = result["checks"]
+    shots = stage / "screenshots"
+    shots.mkdir()
+
+    def clean(value):
+        message = str(value)
+        for secret in (password, admin_password, staff_password, os.environ["APP_JWT_SECRET_KEY"]):
+            message = message.replace(secret, "[REDACTED]")
+        return message[:2500]
+
+    def mark(key, value=True):
+        checks[key] = value
+        print(f"{key}: {value}", flush=True)
+
+    def snap(page, name):
+        page.screenshot(path=str(shots / f"{name}.png"), full_page=True, animations="disabled")
+
+    def matches(method, path):
+        return lambda response: (
+            response.request.method == method
+            and urlsplit(response.url).path.rstrip("/") == path.rstrip("/")
+            and response.status not in (301, 302, 303, 307, 308)
+        )
+
+    def verify(response, status):
+        assert response.status == status, (
+            f"{urlsplit(response.url).path}: expected {status}, got {response.status}"
+        )
+        body = response.json()
+        assert isinstance(body, dict) and body.get("code") == 0, "Unexpected API envelope"
+        assert body.get("timestamp"), "Missing response timestamp"
+        return body.get("data")
+
+    def credentials(page, email, pwd):
+        page.get_by_placeholder("name@example.com").fill(email)
+        page.get_by_placeholder("输入密码").fill(pwd)
+
+    try:
+        db.Base.metadata.create_all(engine)
+        with factory.begin() as session:
+            session.add(AuthPolicyLock(id=1))
+            session.add(User(
+                email_normalized=admin_email,
+                display_name="Member7 Demo Admin",
+                password_hash=hash_password(admin_password),
+                role="admin", is_active=True, auth_version=1,
+            ))
+
+        app = create_app(get_settings())
+        app.state.membership_session_factory = factory
+        dist = MEMBER / "dist"
+        app.mount("/assets", StaticFiles(directory=str(dist / "assets")), name="member-assets")
+
+        @app.get("/index.html", include_in_schema=False)
+        def index():
+            return FileResponse(dist / "index.html")
+
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            origin = f"http://127.0.0.1:{sock.getsockname()[1]}"
+            server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
+            thread = Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+            thread.start()
+            try:
+                deadline = time.monotonic() + 15
+                while not server.started and thread.is_alive() and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                if not server.started:
+                    raise RuntimeError("Local server startup failed.")
+
+                with sync_playwright() as pw:
+                    browser = pw.chromium.launch(channel="msedge", headless=True)
+
+                    def run_case(name, fn):
+                        context = browser.new_context(
+                            viewport={"width": 1440, "height": 960}, device_scale_factor=1,
+                        )
+                        page = context.new_page()
+                        page.set_default_timeout(10000)
+                        def observe(response):
+                            path = urlsplit(response.url).path
+                            if path.startswith("/api/"):
+                                result["api_responses"].append({
+                                    "case": name, "method": response.request.method,
+                                    "path": path, "http_status": response.status,
+                                })
+                        page.on("response", observe)
+                        try:
+                            page.goto(origin + "/index.html")
+                            expect(page.get_by_role("heading", name="欢迎回来", exact=True)).to_be_visible()
+                            fn(page, context)
+                            result["case_status"][name] = "completed"
+                        except Exception as exc:
+                            result["case_status"][name] = "failed"
+                            result["errors"][name] = clean(exc)
+                            print(f"CASE {name}: failed", flush=True)
+                            # No failure screenshot: a failed form could contain a password.
+                        finally:
+                            context.close()
+
+                    def customer(page, context):
+                        snap(page, "01_membership_login")
+                        page.get_by_role("button", name="立即注册", exact=True).click()
+                        expect(page.get_by_role("heading", name="创建顾客账号", exact=True)).to_be_visible()
+                        snap(page, "02_customer_registration")
+                        page.get_by_placeholder("我们应该如何称呼你").fill("Member7 Demo Customer")
+                        credentials(page, customer_email, password)
+                        with page.expect_response(matches("POST", "/api/v1/auth/register")) as r:
+                            page.get_by_role("button", name="注册顾客账号", exact=True).click()
+                        data = verify(r.value, 201)
+                        assert data["role"] == "customer" and data["email"] == customer_email
+                        with factory() as session:
+                            registered = session.scalar(select(User).where(User.email_normalized == customer_email))
+                            assert registered is not None and registered.role == "customer"
+                        mark("customer_registration_ui")
+                        expect(page.get_by_role("heading", name="欢迎回来", exact=True)).to_be_visible()
+
+                        credentials(page, customer_email, password)
+                        with page.expect_response(matches("POST", "/api/v1/auth/login")) as r:
+                            page.get_by_role("button", name="登录", exact=True).click()
+                        data = verify(r.value, 200)
+                        assert data["user"]["role"] == "customer"
+                        expect(page.get_by_role("heading", name="你好，Member7 Demo Customer")).to_be_visible()
+                        expect(page.get_by_text(customer_email, exact=True)).to_be_visible()
+                        expect(page.get_by_role("heading", name="账号管理", exact=True)).to_have_count(0)
+                        mark("customer_login_and_profile_ui")
+                        snap(page, "03_customer_profile")
+                        # Actual browser refresh-cookie restoration.
+                        cookies = context.cookies()
+                        assert any(c["name"] == "restaurant_refresh" and c["httpOnly"] for c in cookies)
+                        storage = page.evaluate("() => ({local: Object.keys(localStorage), session: Object.keys(sessionStorage)})")
+                        assert not any("token" in key.lower() for key in storage["local"] + storage["session"])
+                        mark("httponly_refresh_cookie_and_no_token_storage_keys")
+                        with page.expect_response(matches("POST", "/api/v1/auth/refresh")) as r:
+                            page.reload()
+                        data = verify(r.value, 200)
+                        assert data["user"]["email"] == customer_email
+                        expect(page.get_by_role("heading", name="你好，Member7 Demo Customer")).to_be_visible()
+                        mark("session_restored_after_reload")
+                        with page.expect_response(matches("POST", "/api/v1/auth/logout")) as r:
+                            page.get_by_role("button", name="退出登录", exact=True).click()
+                        verify(r.value, 200)
+                        expect(page.get_by_role("heading", name="欢迎回来", exact=True)).to_be_visible()
+                        assert not any(c["name"] == "restaurant_refresh" for c in context.cookies())
+                        mark("customer_logout_ui")
+                        snap(page, "04_customer_logged_out")
+
+                    def admin(page, context):
+                        credentials(page, admin_email, admin_password)
+                        with page.expect_response(matches("POST", "/api/v1/auth/login")) as r:
+                            page.get_by_role("button", name="登录", exact=True).click()
+                        data = verify(r.value, 200)
+                        assert data["user"]["role"] == "admin"
+                        expect(page.get_by_role("heading", name="账号管理", exact=True)).to_be_visible()
+                        expect(page.locator(".el-table__body").get_by_text(admin_email, exact=True)).to_be_visible()
+                        mark("admin_login_and_account_list_ui")
+                        snap(page, "05_admin_accounts")
+                        page.get_by_role("button", name="创建账号", exact=True).click()
+                        dialog = page.get_by_role("dialog", name="创建账号")
+                        expect(dialog).to_be_visible()
+                        snap(page, "06_admin_create_account")
+                        dialog.locator('input[autocomplete="off"]').nth(0).fill("Member7 Demo Waiter")
+                        dialog.locator('input[type="email"]').fill(staff_email)
+                        dialog.locator('input[type="password"]').fill(staff_password)
+                        with page.expect_response(matches("POST", "/api/v1/users")) as r:
+                            dialog.get_by_role("button", name="创建账号", exact=True).click()
+                        data = verify(r.value, 201)
+                        assert data["role"] == "waiter" and data["email"] == staff_email
+                        expect(page.locator(".el-table__body").get_by_text(staff_email, exact=True)).to_be_visible()
+                        with factory() as session:
+                            row = session.scalar(select(User).where(User.email_normalized == staff_email))
+                            assert row is not None and row.role == "waiter"
+                        mark("admin_create_waiter_ui")
+                        snap(page, "07_admin_waiter_created")
+
+                    try:
+                        run_case("customer_registration_login_refresh_logout", customer)
+                        run_case("admin_account_management", admin)
+                    finally:
+                        browser.close()
+            finally:
+                server.should_exit = True
+                thread.join(timeout=10)
+    finally:
+        engine.dispose()
+
+
+def main():
+    safety()
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    stage = ROOT.parent / f"Member7-Membership-{stamp}"
+    stage.mkdir()
+    shutil.copy2(Path(__file__).resolve(), stage / "member7_membership_evidence.py")
+    result = {
+        "baseline": BASELINE,
+        "database": "isolated in-memory SQLite",
+        "pnpm_requested": PIN,
+        "build_exit_codes": {},
+        "checks": {},
+        "case_status": {},
+        "errors": {},
+        "api_responses": [],
+        "limitations": [
+            "Independent membership authentication frontend only.",
+            "Loyalty points/tier/coupon UI is not implemented in this baseline's membership page.",
+            "No real MySQL or production environment.",
+            "All accounts and passwords are disposable synthetic fixture data.",
+            "Existing membership unit tests are run separately from these browser checks.",
+            "No claim that role changes or enable/disable operations were exercised.",
+        ],
+    }
+    def status():
+        return f"Branch: {git('branch', '--show-current')}\nCommit: {git('rev-parse', 'HEAD')}\n{git('status', '--short')}\n"
+    (stage / "git-status-before.txt").write_text(status(), encoding="utf-8")
+    try:
+        if build(stage, result):
+            browser_audit(stage, result)
+        else:
+            result["errors"]["build"] = "Build not ready; inspect build logs. Browser not run."
+    except Exception as exc:
+        # Outer failures can involve configuration; do not serialize environment.
+        result["errors"]["execution"] = f"{type(exc).__name__}: see recorded build/case stages"
+        print(f"Execution interrupted: {type(exc).__name__}", flush=True)
+    finally:
+        (stage / "git-status-after.txt").write_text(status(), encoding="utf-8")
+        result["passed_checks"] = sum(v is True for v in result["checks"].values())
+        result["screenshots"] = sorted(p.name for p in (stage / "screenshots").glob("*.png"))
+        expected_build = {"01_pnpm_version", "02_install", "03_type_check", "04_unit_tests", "05_build"}
+        expected_cases = {"customer_registration_login_refresh_logout", "admin_account_management"}
+        result["all_checks_passed"] = (
+            not result["errors"]
+            and set(result["build_exit_codes"]) == expected_build
+            and all(v == 0 for v in result["build_exit_codes"].values())
+            and set(result["case_status"]) == expected_cases
+            and all(v == "completed" for v in result["case_status"].values())
+            and len(result["checks"]) == 7
+            and all(v is True for v in result["checks"].values())
+        )
+        (stage / "membership-results.json").write_text(
+            json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        archive = stage.with_suffix(".zip")
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
+            for path in sorted(stage.rglob("*")):
+                if path.is_file():
+                    z.write(path, path.relative_to(stage.parent))
+        with zipfile.ZipFile(archive) as z:
+            if z.testzip() is not None:
+                raise RuntimeError("ZIP integrity check failed.")
+        print(f"\nEvidence ZIP: {archive}", flush=True)
+        print(f"Passed browser checks: {result['passed_checks']}", flush=True)
+        print(f"All checks passed: {result['all_checks_passed']}", flush=True)
+    return 0 if result["all_checks_passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

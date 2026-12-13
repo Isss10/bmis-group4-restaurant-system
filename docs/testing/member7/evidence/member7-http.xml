@@ -1,0 +1,2 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="1" time="0.655" timestamp="2026-12-08T00:35:46.125484+08:00"><testcase classname="tests.unit.test_member7_lost_update_http" name="test_reservation_http_stale_version" time="0.604" /></testsuite></testsuites>

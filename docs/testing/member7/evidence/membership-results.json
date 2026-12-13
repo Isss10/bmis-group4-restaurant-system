@@ -1,0 +1,113 @@
+{
+  "all_checks_passed": true,
+  "api_responses": [
+    {
+      "case": "customer_registration_login_refresh_logout",
+      "http_status": 401,
+      "method": "GET",
+      "path": "/api/v1/auth/csrf"
+    },
+    {
+      "case": "customer_registration_login_refresh_logout",
+      "http_status": 201,
+      "method": "POST",
+      "path": "/api/v1/auth/register"
+    },
+    {
+      "case": "customer_registration_login_refresh_logout",
+      "http_status": 200,
+      "method": "POST",
+      "path": "/api/v1/auth/login"
+    },
+    {
+      "case": "customer_registration_login_refresh_logout",
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/auth/csrf"
+    },
+    {
+      "case": "customer_registration_login_refresh_logout",
+      "http_status": 200,
+      "method": "POST",
+      "path": "/api/v1/auth/refresh"
+    },
+    {
+      "case": "customer_registration_login_refresh_logout",
+      "http_status": 200,
+      "method": "POST",
+      "path": "/api/v1/auth/logout"
+    },
+    {
+      "case": "admin_account_management",
+      "http_status": 401,
+      "method": "GET",
+      "path": "/api/v1/auth/csrf"
+    },
+    {
+      "case": "admin_account_management",
+      "http_status": 200,
+      "method": "POST",
+      "path": "/api/v1/auth/login"
+    },
+    {
+      "case": "admin_account_management",
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/users"
+    },
+    {
+      "case": "admin_account_management",
+      "http_status": 201,
+      "method": "POST",
+      "path": "/api/v1/users"
+    },
+    {
+      "case": "admin_account_management",
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/users"
+    }
+  ],
+  "baseline": "45786b7a2b55593b7dc4402532adf61794b1396a",
+  "build_exit_codes": {
+    "01_pnpm_version": 0,
+    "02_install": 0,
+    "03_type_check": 0,
+    "04_unit_tests": 0,
+    "05_build": 0
+  },
+  "case_status": {
+    "admin_account_management": "completed",
+    "customer_registration_login_refresh_logout": "completed"
+  },
+  "checks": {
+    "admin_create_waiter_ui": true,
+    "admin_login_and_account_list_ui": true,
+    "customer_login_and_profile_ui": true,
+    "customer_logout_ui": true,
+    "customer_registration_ui": true,
+    "httponly_refresh_cookie_and_no_token_storage_keys": true,
+    "session_restored_after_reload": true
+  },
+  "database": "isolated in-memory SQLite",
+  "errors": {},
+  "limitations": [
+    "Independent membership authentication frontend only.",
+    "Loyalty points/tier/coupon UI is not implemented in this baseline's membership page.",
+    "No real MySQL or production environment.",
+    "All accounts and passwords are disposable synthetic fixture data.",
+    "Existing membership unit tests are run separately from these browser checks.",
+    "No claim that role changes or enable/disable operations were exercised."
+  ],
+  "passed_checks": 7,
+  "pnpm_requested": "11.25.0",
+  "screenshots": [
+    "01_membership_login.png",
+    "02_customer_registration.png",
+    "03_customer_profile.png",
+    "04_customer_logged_out.png",
+    "05_admin_accounts.png",
+    "06_admin_create_account.png",
+    "07_admin_waiter_created.png"
+  ]
+}

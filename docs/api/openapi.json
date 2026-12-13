@@ -1,6 +1,509 @@
 {
   "components": {
     "schemas": {
+      "AppliedCouponOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "discount": {
+            "title": "Discount",
+            "type": "string"
+          },
+          "user_coupon_id": {
+            "title": "User Coupon Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_coupon_id",
+          "code",
+          "discount"
+        ],
+        "title": "AppliedCouponOut",
+        "type": "object"
+      },
+      "BookingSchema": {
+        "description": "A request to hold one table for one discrete slot (FR-RES-02/03).\n\nThe slot is discrete — a date plus a grid-aligned start — because only a\ndiscrete key can back the §5.3 unique constraint that makes the concurrency\nguarantee real. A free-form start/end range cannot be made unique in MySQL,\nwhich is why the earlier ``reservation_time`` shape was replaced.",
+        "properties": {
+          "party_size": {
+            "default": 2,
+            "description": "Guests in the party.",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Party Size",
+            "type": "integer"
+          },
+          "slot_date": {
+            "description": "Booking date, e.g. 2026-12-01.",
+            "format": "date",
+            "title": "Slot Date",
+            "type": "string"
+          },
+          "slot_start": {
+            "description": "Slot start on the frozen 30-minute grid, 11:00 onwards, e.g. 19:30:00.",
+            "format": "time",
+            "title": "Slot Start",
+            "type": "string"
+          },
+          "table_id": {
+            "description": "Numeric table identifier.",
+            "exclusiveMinimum": 0.0,
+            "title": "Table Id",
+            "type": "integer"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Deprecated legacy field. Ownership is derived from the token; a value here that disagrees with the token is rejected with 30003.",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "table_id",
+          "slot_date",
+          "slot_start"
+        ],
+        "title": "BookingSchema",
+        "type": "object"
+      },
+      "CouponCreateIn": {
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Code",
+            "type": "string"
+          },
+          "discount_type": {
+            "$ref": "#/components/schemas/CouponDiscountType"
+          },
+          "discount_value": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Discount Value"
+          },
+          "min_spend": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "0.00",
+            "title": "Min Spend"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "stacking": {
+            "$ref": "#/components/schemas/CouponStacking",
+            "default": "STACKABLE"
+          },
+          "valid_from": {
+            "format": "date-time",
+            "title": "Valid From",
+            "type": "string"
+          },
+          "valid_until": {
+            "format": "date-time",
+            "title": "Valid Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "discount_type",
+          "discount_value",
+          "valid_from",
+          "valid_until"
+        ],
+        "title": "CouponCreateIn",
+        "type": "object"
+      },
+      "CouponDefinitionOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "discount_type": {
+            "$ref": "#/components/schemas/CouponDiscountType"
+          },
+          "discount_value": {
+            "title": "Discount Value",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "min_spend": {
+            "title": "Min Spend",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "stacking": {
+            "$ref": "#/components/schemas/CouponStacking"
+          },
+          "valid_from": {
+            "title": "Valid From",
+            "type": "string"
+          },
+          "valid_until": {
+            "title": "Valid Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "discount_type",
+          "discount_value",
+          "min_spend",
+          "stacking",
+          "valid_from",
+          "valid_until",
+          "is_active"
+        ],
+        "title": "CouponDefinitionOut",
+        "type": "object"
+      },
+      "CouponDiscountType": {
+        "description": "How a coupon's value is interpreted.",
+        "enum": [
+          "PERCENT",
+          "FIXED"
+        ],
+        "title": "CouponDiscountType",
+        "type": "string"
+      },
+      "CouponIssueIn": {
+        "properties": {
+          "coupon_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Coupon Id",
+            "type": "integer"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "user_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "coupon_id",
+          "user_id"
+        ],
+        "title": "CouponIssueIn",
+        "type": "object"
+      },
+      "CouponIssueOut": {
+        "properties": {
+          "coupon_id": {
+            "title": "Coupon Id",
+            "type": "integer"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/UserCouponStatus"
+          },
+          "user_coupon_id": {
+            "title": "User Coupon Id",
+            "type": "integer"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_coupon_id",
+          "user_id",
+          "coupon_id",
+          "status",
+          "expires_at"
+        ],
+        "title": "CouponIssueOut",
+        "type": "object"
+      },
+      "CouponOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "discount_type": {
+            "$ref": "#/components/schemas/CouponDiscountType"
+          },
+          "discount_value": {
+            "title": "Discount Value",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "min_spend": {
+            "title": "Min Spend",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "stacking": {
+            "$ref": "#/components/schemas/CouponStacking"
+          },
+          "status": {
+            "$ref": "#/components/schemas/UserCouponStatus"
+          },
+          "user_coupon_id": {
+            "title": "User Coupon Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "user_coupon_id",
+          "code",
+          "name",
+          "discount_type",
+          "discount_value",
+          "min_spend",
+          "stacking",
+          "status",
+          "expires_at"
+        ],
+        "title": "CouponOut",
+        "type": "object"
+      },
+      "CouponQuoteIn": {
+        "properties": {
+          "order_subtotal": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Order Subtotal"
+          },
+          "user_coupon_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 20,
+            "title": "User Coupon Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "order_subtotal"
+        ],
+        "title": "CouponQuoteIn",
+        "type": "object"
+      },
+      "CouponQuoteOut": {
+        "properties": {
+          "applied_coupons": {
+            "items": {
+              "$ref": "#/components/schemas/AppliedCouponOut"
+            },
+            "title": "Applied Coupons",
+            "type": "array"
+          },
+          "coupon_discount": {
+            "title": "Coupon Discount",
+            "type": "string"
+          },
+          "order_subtotal": {
+            "title": "Order Subtotal",
+            "type": "string"
+          },
+          "payable_total": {
+            "title": "Payable Total",
+            "type": "string"
+          },
+          "tier_discount": {
+            "title": "Tier Discount",
+            "type": "string"
+          },
+          "tier_name": {
+            "title": "Tier Name",
+            "type": "string"
+          },
+          "total_discount": {
+            "title": "Total Discount",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_subtotal",
+          "tier_name",
+          "tier_discount",
+          "coupon_discount",
+          "total_discount",
+          "payable_total",
+          "applied_coupons"
+        ],
+        "title": "CouponQuoteOut",
+        "type": "object"
+      },
+      "CouponRedeemIn": {
+        "properties": {
+          "order_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Order Id",
+            "type": "string"
+          },
+          "order_subtotal": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Order Subtotal"
+          },
+          "user_coupon_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 20,
+            "title": "User Coupon Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "order_subtotal",
+          "order_id"
+        ],
+        "title": "CouponRedeemIn",
+        "type": "object"
+      },
+      "CouponRedeemOut": {
+        "properties": {
+          "applied_coupons": {
+            "items": {
+              "$ref": "#/components/schemas/AppliedCouponOut"
+            },
+            "title": "Applied Coupons",
+            "type": "array"
+          },
+          "coupon_discount": {
+            "title": "Coupon Discount",
+            "type": "string"
+          },
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "string"
+          },
+          "order_subtotal": {
+            "title": "Order Subtotal",
+            "type": "string"
+          },
+          "payable_total": {
+            "title": "Payable Total",
+            "type": "string"
+          },
+          "tier_discount": {
+            "title": "Tier Discount",
+            "type": "string"
+          },
+          "tier_name": {
+            "title": "Tier Name",
+            "type": "string"
+          },
+          "total_discount": {
+            "title": "Total Discount",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_subtotal",
+          "tier_name",
+          "tier_discount",
+          "coupon_discount",
+          "total_discount",
+          "payable_total",
+          "applied_coupons",
+          "order_id",
+          "duplicate"
+        ],
+        "title": "CouponRedeemOut",
+        "type": "object"
+      },
+      "CouponStacking": {
+        "description": "Whether a coupon may be combined with other coupons.",
+        "enum": [
+          "EXCLUSIVE",
+          "STACKABLE"
+        ],
+        "title": "CouponStacking",
+        "type": "string"
+      },
       "CreateUserIn": {
         "additionalProperties": false,
         "properties": {
@@ -36,7 +539,7 @@
         "type": "object"
       },
       "CurrentIdentity": {
-        "description": "What `/api/v1/auth/me` returns about the caller.\n\nDeliberately narrow. It is the minimum the SPA needs to render the right\nnavigation and to decide whether to refresh the token — and it is derived\nfrom a *verified* token rather than from anything the client sends.\n\nNo email, no points balance, no membership tier: those belong to the\nmembership module's own endpoints, and returning them here would let every\nfrontend depend on a shape the membership owner has to keep stable.",
+        "description": "What `/api/v1/auth/me` returns about the caller.",
         "properties": {
           "expires_at": {
             "title": "Expires At",
@@ -63,35 +566,128 @@
         "title": "CurrentIdentity",
         "type": "object"
       },
-      "DishRankingResponse": {
+      "DiningTableCount": {
         "properties": {
-          "bayesian_score": {
-            "title": "Bayesian Score",
-            "type": "number"
-          },
-          "dish_id": {
-            "title": "Dish Id",
-            "type": "integer"
-          },
-          "global_mean": {
-            "title": "Global Mean",
-            "type": "number"
-          },
-          "review_count": {
-            "title": "Review Count",
+          "available_count": {
+            "title": "Available Count",
             "type": "integer"
           }
         },
         "required": [
-          "dish_id",
-          "review_count",
-          "bayesian_score",
-          "global_mean"
+          "available_count"
         ],
-        "title": "DishRankingResponse",
+        "title": "DiningTableCount",
+        "type": "object"
+      },
+      "DiningTableOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "seats": {
+            "title": "Seats",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "available",
+              "occupied",
+              "inactive"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "table_no": {
+            "title": "Table No",
+            "type": "string"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          }
+        },
+        "required": [
+          "id",
+          "table_no",
+          "zone",
+          "seats",
+          "status"
+        ],
+        "title": "DiningTableOut",
+        "type": "object"
+      },
+      "DishSchema": {
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "title": "Price",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "category",
+          "price"
+        ],
+        "title": "DishSchema",
+        "type": "object"
+      },
+      "Envelope_CouponDefinitionOut_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "Envelope_CouponIssueOut_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "Envelope_CouponQuoteOut_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "Envelope_CouponRedeemOut_": {
+        "additionalProperties": true,
         "type": "object"
       },
       "Envelope_CurrentIdentity_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "Envelope_DiningTableCount_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "Envelope_ExpiryRunOut_": {
         "additionalProperties": true,
         "type": "object"
       },
@@ -103,7 +699,31 @@
         "additionalProperties": true,
         "type": "object"
       },
-      "Envelope_ReviewResponse_": {
+      "Envelope_MembershipSummaryOut_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "Envelope_OrderCompletedOut_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "Envelope_OrderSchema_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "Envelope_Page_PointsLedgerOut__": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "Envelope_PointsAdjustOut_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "Envelope_PointsRedeemOut_": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "Envelope_TierOut_": {
         "additionalProperties": true,
         "type": "object"
       },
@@ -123,8 +743,42 @@
         "additionalProperties": true,
         "type": "object"
       },
-      "Envelope_list_DishRankingResponse__": {
+      "Envelope_list_CouponOut__": {
         "additionalProperties": true,
+        "type": "object"
+      },
+      "Envelope_list_DiningTableOut__": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "Envelope_list_DishSchema__": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "Envelope_list_OrderSchema__": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "Envelope_list_TierOut__": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "ExpiryRunOut": {
+        "properties": {
+          "expired_lots": {
+            "title": "Expired Lots",
+            "type": "integer"
+          },
+          "expired_points": {
+            "title": "Expired Points",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expired_lots",
+          "expired_points"
+        ],
+        "title": "ExpiryRunOut",
         "type": "object"
       },
       "FieldError": {
@@ -243,6 +897,608 @@
         "title": "LoginOut",
         "type": "object"
       },
+      "MembershipSummaryOut": {
+        "properties": {
+          "available_coupons": {
+            "items": {
+              "$ref": "#/components/schemas/CouponOut"
+            },
+            "title": "Available Coupons",
+            "type": "array"
+          },
+          "points_balance": {
+            "title": "Points Balance",
+            "type": "integer"
+          },
+          "qualifying_spend": {
+            "title": "Qualifying Spend",
+            "type": "string"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/TierOut"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "points_balance",
+          "qualifying_spend",
+          "tier",
+          "available_coupons"
+        ],
+        "title": "MembershipSummaryOut",
+        "type": "object"
+      },
+      "ModerationListResponse": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "moderated_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moderated By"
+          },
+          "review_id": {
+            "title": "Review Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "review_id",
+          "status",
+          "moderated_by",
+          "created_at"
+        ],
+        "title": "ModerationListResponse",
+        "type": "object"
+      },
+      "ModerationUpdateRequest": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "pattern": "^(approved|hidden)$",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ModerationUpdateRequest",
+        "type": "object"
+      },
+      "OrderCompletedIn": {
+        "description": "Payload for the ordering -> loyalty integration boundary.",
+        "properties": {
+          "paid_amount": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Paid Amount"
+          },
+          "user_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "paid_amount"
+        ],
+        "title": "OrderCompletedIn",
+        "type": "object"
+      },
+      "OrderCompletedOut": {
+        "properties": {
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "string"
+          },
+          "points_awarded": {
+            "title": "Points Awarded",
+            "type": "integer"
+          },
+          "points_balance": {
+            "title": "Points Balance",
+            "type": "integer"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "user_id",
+          "points_awarded",
+          "duplicate",
+          "points_balance"
+        ],
+        "title": "OrderCompletedOut",
+        "type": "object"
+      },
+      "OrderCreateSchema": {
+        "properties": {
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrderItemCreateSchema"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "reservation_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reservation Id"
+          }
+        },
+        "required": [
+          "customer_name",
+          "items"
+        ],
+        "title": "OrderCreateSchema",
+        "type": "object"
+      },
+      "OrderItemCreateSchema": {
+        "properties": {
+          "dish_id": {
+            "title": "Dish Id",
+            "type": "integer"
+          },
+          "quantity": {
+            "exclusiveMinimum": 0.0,
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dish_id",
+          "quantity"
+        ],
+        "title": "OrderItemCreateSchema",
+        "type": "object"
+      },
+      "OrderItemSchema": {
+        "properties": {
+          "dish": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DishSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dish_id": {
+            "title": "Dish Id",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "price": {
+            "title": "Price",
+            "type": "number"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "dish_id",
+          "quantity",
+          "price"
+        ],
+        "title": "OrderItemSchema",
+        "type": "object"
+      },
+      "OrderSchema": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "items": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OrderItemSchema"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "reservation_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reservation Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "total_price": {
+            "title": "Total Price",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "customer_name",
+          "total_price",
+          "status",
+          "created_at"
+        ],
+        "title": "OrderSchema",
+        "type": "object"
+      },
+      "OrderStatus": {
+        "enum": [
+          "PENDING",
+          "ACCEPTED",
+          "PREPARING",
+          "SERVED",
+          "COMPLETED",
+          "CANCELLED"
+        ],
+        "title": "OrderStatus",
+        "type": "string"
+      },
+      "OrderStatusUpdateSchema": {
+        "description": "Body for the back-office order status patch.",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "OrderStatusUpdateSchema",
+        "type": "object"
+      },
+      "Page_PointsLedgerOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PointsLedgerOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "total_pages"
+        ],
+        "title": "Page[PointsLedgerOut]",
+        "type": "object"
+      },
+      "PointsAdjustIn": {
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "idempotency_key": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "points": {
+            "title": "Points",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "user_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "points",
+          "reason",
+          "idempotency_key"
+        ],
+        "title": "PointsAdjustIn",
+        "type": "object"
+      },
+      "PointsAdjustOut": {
+        "properties": {
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "ledger_id": {
+            "title": "Ledger Id",
+            "type": "integer"
+          },
+          "points_balance": {
+            "title": "Points Balance",
+            "type": "integer"
+          },
+          "points_changed": {
+            "title": "Points Changed",
+            "type": "integer"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ledger_id",
+          "user_id",
+          "points_changed",
+          "points_balance",
+          "duplicate"
+        ],
+        "title": "PointsAdjustOut",
+        "type": "object"
+      },
+      "PointsLedgerOut": {
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "points": {
+            "title": "Points",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "source_type": {
+            "title": "Source Type",
+            "type": "string"
+          },
+          "txn_type": {
+            "$ref": "#/components/schemas/PointsTxnType"
+          }
+        },
+        "required": [
+          "id",
+          "txn_type",
+          "points",
+          "source_type",
+          "source_id",
+          "reason",
+          "expires_at",
+          "created_at"
+        ],
+        "title": "PointsLedgerOut",
+        "type": "object"
+      },
+      "PointsRedeemIn": {
+        "properties": {
+          "order_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Order Id",
+            "type": "string"
+          },
+          "points": {
+            "exclusiveMinimum": 0.0,
+            "title": "Points",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "order_id",
+          "points"
+        ],
+        "title": "PointsRedeemIn",
+        "type": "object"
+      },
+      "PointsRedeemOut": {
+        "properties": {
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "string"
+          },
+          "points_balance": {
+            "title": "Points Balance",
+            "type": "integer"
+          },
+          "points_redeemed": {
+            "title": "Points Redeemed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "order_id",
+          "points_redeemed",
+          "points_balance",
+          "duplicate"
+        ],
+        "title": "PointsRedeemOut",
+        "type": "object"
+      },
+      "PointsTxnType": {
+        "description": "Frozen points-ledger transaction vocabulary.",
+        "enum": [
+          "EARN",
+          "REDEEM",
+          "EXPIRE",
+          "ADJUST"
+        ],
+        "title": "PointsTxnType",
+        "type": "string"
+      },
+      "RecommendationResponse": {
+        "description": "Dish recommendation returned by the existing recommendation endpoint.",
+        "properties": {
+          "dish_id": {
+            "title": "Dish Id",
+            "type": "integer"
+          },
+          "dish_name": {
+            "title": "Dish Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "dish_id",
+          "dish_name",
+          "score",
+          "reason"
+        ],
+        "title": "RecommendationResponse",
+        "type": "object"
+      },
       "RegisterIn": {
         "additionalProperties": false,
         "properties": {
@@ -273,34 +1529,31 @@
         "title": "RegisterIn",
         "type": "object"
       },
-      "ReservationCreateSchema": {
+      "ReservationStatus": {
+        "description": "The seven-state reservation vocabulary (FR-RES-05, ARCHITECTURE.md §9).\n\n``StrEnum`` so the value written to the database, the value in the JWT-facing\nAPI and the value compared in Python are all the same uppercase string.\n\nWhy ``NO_SHOW`` is not a flavour of ``CANCELLED`` (FR-RES-07): the analytics\ndashboard computes no-show rate as ``NO_SHOW / (NO_SHOW + COMPLETED)``\n(FR-ANA-04). Collapsing the two makes that metric uncomputable, because a\nguest who never arrived and a guest who cancelled in advance are then\nindistinguishable.\n\nWhy ``COMPLETED`` is its own state: only a completed reservation unlocks dish\nreviews (FR-REV-01, \"only customers who actually ordered\"), so review\neligibility is a query over this column rather than a guess from timestamps.",
+        "enum": [
+          "HELD",
+          "CONFIRMED",
+          "SEATED",
+          "COMPLETED",
+          "CANCELLED",
+          "NO_SHOW",
+          "EXPIRED"
+        ],
+        "title": "ReservationStatus",
+        "type": "string"
+      },
+      "ReservationStatusUpdateSchema": {
+        "description": "Body for the back-office status patch.",
         "properties": {
-          "reservation_time": {
-            "format": "date-time",
-            "title": "Reservation Time",
-            "type": "string"
-          },
-          "table_id": {
-            "title": "Table Id",
-            "type": "integer"
-          },
-          "user_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "User Id"
+          "status": {
+            "$ref": "#/components/schemas/ReservationStatus"
           }
         },
         "required": [
-          "table_id",
-          "reservation_time"
+          "status"
         ],
-        "title": "ReservationCreateSchema",
+        "title": "ReservationStatusUpdateSchema",
         "type": "object"
       },
       "ReviewCreate": {
@@ -344,57 +1597,6 @@
           "rating"
         ],
         "title": "ReviewCreate",
-        "type": "object"
-      },
-      "ReviewResponse": {
-        "properties": {
-          "content": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Content"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "customer_id": {
-            "title": "Customer Id",
-            "type": "integer"
-          },
-          "dish_id": {
-            "title": "Dish Id",
-            "type": "integer"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "order_id": {
-            "title": "Order Id",
-            "type": "integer"
-          },
-          "rating": {
-            "title": "Rating",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "customer_id",
-          "dish_id",
-          "order_id",
-          "rating",
-          "content",
-          "created_at"
-        ],
-        "title": "ReviewResponse",
         "type": "object"
       },
       "Role": {
@@ -446,6 +1648,110 @@
         ],
         "title": "StatusIn",
         "type": "object"
+      },
+      "StatusUpdateSchema": {
+        "description": "Body for the back-office status patch (FR-RES-06).",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ReservationStatus",
+            "description": "Target state from the seven-state vocabulary (uppercase)."
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "StatusUpdateSchema",
+        "type": "object"
+      },
+      "TierConfigIn": {
+        "properties": {
+          "discount_rate": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Discount Rate"
+          },
+          "is_active": {
+            "default": true,
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "min_qualifying_spend": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Min Qualifying Spend"
+          },
+          "name": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "min_qualifying_spend",
+          "discount_rate"
+        ],
+        "title": "TierConfigIn",
+        "type": "object"
+      },
+      "TierOut": {
+        "properties": {
+          "discount_rate": {
+            "title": "Discount Rate",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "min_qualifying_spend": {
+            "title": "Min Qualifying Spend",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "min_qualifying_spend",
+          "discount_rate",
+          "is_active"
+        ],
+        "title": "TierOut",
+        "type": "object"
+      },
+      "UserCouponStatus": {
+        "enum": [
+          "AVAILABLE",
+          "USED",
+          "EXPIRED",
+          "CANCELLED"
+        ],
+        "title": "UserCouponStatus",
+        "type": "string"
       },
       "UserOut": {
         "properties": {
@@ -570,7 +1876,7 @@
     }
   },
   "info": {
-    "description": "\nRestaurant reservation and food-ordering system — JC2001 BMIS Group 4.\n\n**Modules**\n\n| Module | Base path | Objective |\n|--------|-----------|-----------|\n| Health & metadata | `/health` | — |\n| Reservation (seat booking, holds, state machine) | `/api/v1/reservations` | (a) |\n| Ordering (menu browsing, order submission) | `/api/v1/orders` | (a) |\n| Staff backend (reservation list, status, orders) | `/api/v1/staff` | (b) |\n| Membership & loyalty (auth, points, tiers, coupons) | `/api/v1/membership` | (c) |\n| Ratings & reviews (order-verified, Bayesian ranking) | `/api/v1/reviews` | (c) |\n| Analytics (manager dashboard, recommender) | `/api/v1/analytics` | (e) |\n\n**Authentication** — JWT bearer tokens. Click *Authorize* and paste the token\nreturned by the login endpoint. Roles: `customer`, `waiter`, `manager`, `admin`.\n\n**Envelope** — every response, success or failure, has the shape\n\n    {\"code\": 0, \"message\": \"ok\", \"data\": {...},\n     \"request_id\": \"…\", \"timestamp\": \"2026-10-11T12:30:00Z\"}\n\n`code` is **0 on success** and a 5-digit business code on failure (`20001` slot\nalready booked, `30003` permission denied, `50001` internal error, …). It is not\nthe HTTP status: the status tells your HTTP client what happened at the transport\nlevel, while `code` tells your application *which* rule was violated. Switch on\n`code`, not on the status. Failures may also carry\n`errors: [{\"field\": …, \"detail\": …}]` for field-level highlighting.\n\nQuote the `request_id` when reporting a problem; it links the response to the\nserver log and to any audit record.\n",
+    "description": "\nRestaurant reservation and food-ordering system — JC2001 BMIS Group 4.\n\n**Modules**\n| Module | Base path | Objective |\n|--------|-----------|-----------|\n| Health & metadata | `/health` | — |\n| Reservation (seat booking, holds, state machine) | `/api/v1/reservations` | (a) |\n| Ordering (menu browsing, ordering submission) | `/api/v1/orders` | (a) |\n| Staff backend (reservation list, status, orders) | `/api/v1/staff` | (b) |\n| Membership & loyalty (auth, points, tiers, coupons) | `/api/v1/membership` | (c) |\n| Ratings & reviews (ordering-verified, Bayesian ranking) | `/api/v1/reviews` | (c) |\n| Analytics (manager dashboard, recommender) | `/api/v1/analytics` | (e) |\n| Dining table catalogue | `/api/v1/dining-tables` | (d), (e) |\n\n**Authentication** — JWT bearer tokens. Click *Authorize* and paste the token\nreturned by the login endpoint.\nRoles: `customer`, `waiter`, `manager`, `admin`.\n\n**Envelope** — every response, success or failure, has the shape\n    {\"code\": 0, \"message\": \"ok\", \"data\": {...},\n     \"request_id\": \"…\", \"timestamp\": \"2026-10-11T12:30:00Z\"}\n`code` is **0 on success** and a 5-digit business code on failure\n(`20001` slot already booked, `30003` permission denied, `50001` internal error, …).\nIt is not the HTTP status: the status tells your HTTP client what happened at\nthe transport level, while `code` tells your application *which* rule was violated.\nSwitch on `code`, not on the status. Failures may also carry\n`errors: [{\"field\": …, \"detail\": …}]` for field-level highlighting.\nQuote the `request_id` when reporting a problem; it links the response\nto the server log and to any audit record.\n",
     "title": "Restaurant Reservation & Food-Ordering System",
     "version": "0.1.0"
   },
@@ -578,7 +1884,6 @@
   "paths": {
     "/": {
       "get": {
-        "description": "Return the service name, version and the API base path.\n\nDeliberately discloses nothing beyond what is already public in the\nrepository.",
         "operationId": "root__get",
         "responses": {
           "200": {
@@ -597,6 +1902,527 @@
         "summary": "Service index",
         "tags": [
           "meta"
+        ]
+      }
+    },
+    "/api/v1/analytics/demand-heatmap": {
+      "get": {
+        "operationId": "api_get_demand_heatmap_api_v1_analytics_demand_heatmap_get",
+        "parameters": [
+          {
+            "description": "Inclusive start date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date (YYYY-MM-DD)",
+              "title": "Start Date"
+            }
+          },
+          {
+            "description": "Inclusive end date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date (YYYY-MM-DD)",
+              "title": "End Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Get Demand Heatmap Api V1 Analytics Demand Heatmap Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Api Get Demand Heatmap",
+        "tags": [
+          "analytics",
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/analytics/no-show-rate": {
+      "get": {
+        "operationId": "api_get_noshow_rate_api_v1_analytics_no_show_rate_get",
+        "parameters": [
+          {
+            "description": "Inclusive start date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date (YYYY-MM-DD)",
+              "title": "Start Date"
+            }
+          },
+          {
+            "description": "Inclusive end date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date (YYYY-MM-DD)",
+              "title": "End Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Get Noshow Rate Api V1 Analytics No Show Rate Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Api Get Noshow Rate",
+        "tags": [
+          "analytics",
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/analytics/recommendations/{customer_id}": {
+      "get": {
+        "operationId": "recommend_for_customer_api_v1_analytics_recommendations__customer_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "title": "Customer Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RecommendationResponse"
+                  },
+                  "title": "Response Recommend For Customer Api V1 Analytics Recommendations  Customer Id  Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recommend For Customer",
+        "tags": [
+          "analytics",
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/analytics/revenue": {
+      "get": {
+        "operationId": "api_get_revenue_api_v1_analytics_revenue_get",
+        "parameters": [
+          {
+            "description": "Inclusive start date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date (YYYY-MM-DD)",
+              "title": "Start Date"
+            }
+          },
+          {
+            "description": "Inclusive end date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date (YYYY-MM-DD)",
+              "title": "End Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Get Revenue Api V1 Analytics Revenue Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Api Get Revenue",
+        "tags": [
+          "analytics",
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/analytics/summary": {
+      "get": {
+        "operationId": "api_get_summary_api_v1_analytics_summary_get",
+        "parameters": [
+          {
+            "description": "Inclusive start date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date (YYYY-MM-DD)",
+              "title": "Start Date"
+            }
+          },
+          {
+            "description": "Inclusive end date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date (YYYY-MM-DD)",
+              "title": "End Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Get Summary Api V1 Analytics Summary Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Api Get Summary",
+        "tags": [
+          "analytics",
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/analytics/table-capacity-by-zone": {
+      "get": {
+        "operationId": "api_get_table_capacity_by_zone_api_v1_analytics_table_capacity_by_zone_get",
+        "parameters": [
+          {
+            "description": "Inclusive start date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date (YYYY-MM-DD)",
+              "title": "Start Date"
+            }
+          },
+          {
+            "description": "Inclusive end date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date (YYYY-MM-DD)",
+              "title": "End Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Get Table Capacity By Zone Api V1 Analytics Table Capacity By Zone Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Api Get Table Capacity By Zone",
+        "tags": [
+          "analytics",
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/analytics/table-turnover": {
+      "get": {
+        "operationId": "api_get_table_turnover_api_v1_analytics_table_turnover_get",
+        "parameters": [
+          {
+            "description": "Inclusive start date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date (YYYY-MM-DD)",
+              "title": "Start Date"
+            }
+          },
+          {
+            "description": "Inclusive end date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date (YYYY-MM-DD)",
+              "title": "End Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Api Get Table Turnover Api V1 Analytics Table Turnover Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Api Get Table Turnover",
+        "tags": [
+          "analytics",
+          "Analytics"
         ]
       }
     },
@@ -685,7 +2511,6 @@
     },
     "/api/v1/auth/me": {
       "get": {
-        "description": "Return the caller's id, role and token expiry.\n\nRequires a valid bearer token. Returns 401 with\n`WWW-Authenticate: Bearer` (RFC 6750 §3) when it is absent or invalid,\ncarrying code 30001 or 30002 so the frontend can tell \"never logged in\"\nfrom \"session lapsed\".",
         "operationId": "me_api_v1_auth_me_get",
         "responses": {
           "200": {
@@ -775,9 +2600,60 @@
         ]
       }
     },
+    "/api/v1/dining-tables/available": {
+      "get": {
+        "operationId": "get_available_tables_api_v1_dining_tables_available_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_DiningTableOut__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Available Tables",
+        "tags": [
+          "dining_table"
+        ]
+      }
+    },
+    "/api/v1/dining-tables/available-count": {
+      "get": {
+        "operationId": "get_available_table_count_api_v1_dining_tables_available_count_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_DiningTableCount_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Available Table Count",
+        "tags": [
+          "dining_table"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
-        "description": "Return process liveness without touching the database.\n\nKept dependency-free on purpose: when MySQL is down we still want the\ncontainer to report that the *process* is alive, so the orchestrator\nrestarts the database rather than killing the API in a loop.\n\nSettings are read from `app.state`, not from `get_settings()`, so an app\nbuilt with custom settings (tests) reports its own environment rather\nthan the process-wide one.\n\nWrapped in the frozen envelope like every other endpoint (manual §4.2),\nso the health payload is under ``data``. The container HEALTHCHECK only\nasserts an HTTP 200, so the wrapper does not disturb it.",
         "operationId": "health_api_v1_health_get",
         "responses": {
           "200": {
@@ -795,6 +2671,520 @@
         "tags": [
           "health"
         ]
+      }
+    },
+    "/api/v1/membership/admin/points/adjust": {
+      "post": {
+        "operationId": "adjust_points_api_v1_membership_admin_points_adjust_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PointsAdjustIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_PointsAdjustOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Adjust a member's points (manager/admin)",
+        "tags": [
+          "membership",
+          "membership"
+        ],
+        "x-contract-id": "LOY-11",
+        "x-implementation-status": "implemented",
+        "x-module": "loyalty"
+      }
+    },
+    "/api/v1/membership/admin/points/expire": {
+      "post": {
+        "operationId": "expire_points_api_v1_membership_admin_points_expire_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ExpiryRunOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Run point-expiry processing (manager/admin or scheduled caller)",
+        "tags": [
+          "membership",
+          "membership"
+        ],
+        "x-contract-id": "LOY-12",
+        "x-implementation-status": "implemented",
+        "x-module": "loyalty"
+      }
+    },
+    "/api/v1/membership/coupons": {
+      "get": {
+        "operationId": "list_coupons_api_v1_membership_coupons_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_CouponOut__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List the current customer's available coupons",
+        "tags": [
+          "membership",
+          "membership"
+        ],
+        "x-contract-id": "LOY-06",
+        "x-implementation-status": "implemented",
+        "x-module": "loyalty"
+      },
+      "post": {
+        "operationId": "create_coupon_api_v1_membership_coupons_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CouponCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_CouponDefinitionOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create a coupon definition (manager/admin)",
+        "tags": [
+          "membership",
+          "membership"
+        ],
+        "x-contract-id": "LOY-07",
+        "x-implementation-status": "implemented",
+        "x-module": "loyalty"
+      }
+    },
+    "/api/v1/membership/coupons/issue": {
+      "post": {
+        "operationId": "issue_coupon_api_v1_membership_coupons_issue_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CouponIssueIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_CouponIssueOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Issue a coupon to a customer (manager/admin)",
+        "tags": [
+          "membership",
+          "membership"
+        ],
+        "x-contract-id": "LOY-08",
+        "x-implementation-status": "implemented",
+        "x-module": "loyalty"
+      }
+    },
+    "/api/v1/membership/coupons/quote": {
+      "post": {
+        "operationId": "quote_coupons_api_v1_membership_coupons_quote_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CouponQuoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_CouponQuoteOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Quote tier and coupon discounts without consuming a coupon",
+        "tags": [
+          "membership",
+          "membership"
+        ],
+        "x-contract-id": "LOY-09",
+        "x-implementation-status": "implemented",
+        "x-module": "loyalty"
+      }
+    },
+    "/api/v1/membership/coupons/redeem": {
+      "post": {
+        "operationId": "redeem_coupons_api_v1_membership_coupons_redeem_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CouponRedeemIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_CouponRedeemOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Atomically consume coupons for an order",
+        "tags": [
+          "membership",
+          "membership"
+        ],
+        "x-contract-id": "LOY-10",
+        "x-implementation-status": "implemented",
+        "x-module": "loyalty"
+      }
+    },
+    "/api/v1/membership/events/orders/{order_id}/completed": {
+      "post": {
+        "operationId": "order_completed_api_v1_membership_events_orders__order_id__completed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderCompletedIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_OrderCompletedOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Integration event: award points for a completed order",
+        "tags": [
+          "membership",
+          "membership"
+        ],
+        "x-contract-id": "LOY-13",
+        "x-implementation-status": "implemented",
+        "x-module": "loyalty"
+      }
+    },
+    "/api/v1/membership/me": {
+      "get": {
+        "operationId": "get_membership_summary_api_v1_membership_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_MembershipSummaryOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get current member points, tier and available coupons",
+        "tags": [
+          "membership",
+          "membership"
+        ],
+        "x-contract-id": "LOY-01",
+        "x-implementation-status": "implemented",
+        "x-module": "loyalty"
+      }
+    },
+    "/api/v1/membership/points": {
+      "get": {
+        "operationId": "list_points_api_v1_membership_points_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Page_PointsLedgerOut__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List the current customer's append-only points ledger",
+        "tags": [
+          "membership",
+          "membership"
+        ],
+        "x-contract-id": "LOY-02",
+        "x-implementation-status": "implemented",
+        "x-module": "loyalty"
+      }
+    },
+    "/api/v1/membership/points/redeem": {
+      "post": {
+        "operationId": "redeem_points_api_v1_membership_points_redeem_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PointsRedeemIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_PointsRedeemOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Redeem points for an order",
+        "tags": [
+          "membership",
+          "membership"
+        ],
+        "x-contract-id": "LOY-03",
+        "x-implementation-status": "implemented",
+        "x-module": "loyalty"
       }
     },
     "/api/v1/membership/profile": {
@@ -824,14 +3214,287 @@
         ]
       }
     },
-    "/api/v1/reservations": {
+    "/api/v1/membership/tiers": {
+      "get": {
+        "operationId": "list_tiers_api_v1_membership_tiers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_TierOut__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List membership tiers",
+        "tags": [
+          "membership",
+          "membership"
+        ],
+        "x-contract-id": "LOY-04",
+        "x-implementation-status": "implemented",
+        "x-module": "loyalty"
+      },
       "post": {
+        "operationId": "configure_tier_api_v1_membership_tiers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TierConfigIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_TierOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create or update a membership tier (manager/admin)",
+        "tags": [
+          "membership",
+          "membership"
+        ],
+        "x-contract-id": "LOY-05",
+        "x-implementation-status": "implemented",
+        "x-module": "loyalty"
+      }
+    },
+    "/api/v1/orders/": {
+      "get": {
+        "operationId": "list_orders_api_v1_orders__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_OrderSchema__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Orders",
+        "tags": [
+          "ordering"
+        ]
+      },
+      "post": {
+        "operationId": "create_order_api_v1_orders__post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderCreateSchema"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_OrderSchema_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Order",
+        "tags": [
+          "ordering"
+        ]
+      }
+    },
+    "/api/v1/orders/menu": {
+      "get": {
+        "operationId": "get_menu_api_v1_orders_menu_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_DishSchema__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Menu",
+        "tags": [
+          "ordering"
+        ]
+      }
+    },
+    "/api/v1/orders/{order_id}": {
+      "get": {
+        "operationId": "get_order_api_v1_orders__order_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_OrderSchema_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Order",
+        "tags": [
+          "ordering"
+        ]
+      }
+    },
+    "/api/v1/reservations": {
+      "get": {
+        "description": "Staff see every reservation; a customer sees only their own (FR-RES-06).\n\nThe role is read from the token, never from a query parameter — a customer\nmust not be able to ask for the full list by adding one.",
+        "operationId": "list_reservations_api_v1_reservations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Reservations Api V1 Reservations Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List reservations",
+        "tags": [
+          "reservation",
+          "reservation"
+        ]
+      },
+      "post": {
+        "description": "Create a ``HELD`` reservation for one slot (FR-RES-02).\n\nThe row starts ``HELD`` with ``expires_at = now + seat_hold_ttl_seconds`` and\nbecomes ``CONFIRMED`` only on an explicit ``POST /{id}/confirm`` — a hold is\nnever implicitly confirmed, and an unconfirmed one expires.\n\nConcurrent bookings for the same table and slot produce exactly one row: the\nloser gets ``code 20001`` from the §5.3 unique constraint (FR-RES-03).",
         "operationId": "create_reservation_api_v1_reservations_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReservationCreateSchema"
+                "$ref": "#/components/schemas/BookingSchema"
               }
             }
           },
@@ -866,7 +3529,272 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Create Reservation",
+        "summary": "Create a reservation (holds the slot)",
+        "tags": [
+          "reservation",
+          "reservation"
+        ]
+      }
+    },
+    "/api/v1/reservations/availability": {
+      "get": {
+        "description": "Which tables still have a free slot on ``slot_date`` (FR-RES-01).\n\nAn expired hold does not occupy a slot, so availability stays correct even if\nthe expiry sweep has never run (FR-RES-04).\n\n``table_label``, ``seats`` and ``zone`` are **not** returned: the schema has\nno dining-table catalog to read them from. Clients must not expect those\nfields until that table exists (see ``DEFAULT_TABLE_IDS`` in the service).",
+        "operationId": "get_availability_api_v1_reservations_availability_get",
+        "parameters": [
+          {
+            "description": "Date to check, e.g. 2026-12-01.",
+            "in": "query",
+            "name": "slot_date",
+            "required": true,
+            "schema": {
+              "description": "Date to check, e.g. 2026-12-01.",
+              "format": "date",
+              "title": "Slot Date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Availability Api V1 Reservations Availability Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Free slots per table for one date",
+        "tags": [
+          "reservation",
+          "reservation"
+        ]
+      }
+    },
+    "/api/v1/reservations/book": {
+      "post": {
+        "description": "Alias of ``POST /api/v1/reservations`` with an explicit verb.\n\nExists because ``tests/concurrency/test_concurrent_booking.py`` — the\nObjective (d) acceptance test owned by M4/M7 — posts to this path. Two\nspellings of one operation is API surface nobody wants; unifying them needs\nthe concurrency suite's owners to move to one path, so the alias is kept and\nflagged rather than quietly dropped. Both share ``_book``, so they cannot\ndrift in behaviour.",
+        "operationId": "book_reservation_api_v1_reservations_book_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingSchema"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Book Reservation Api V1 Reservations Book Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create a reservation (alias)",
+        "tags": [
+          "reservation",
+          "reservation"
+        ]
+      }
+    },
+    "/api/v1/reservations/expire-holds": {
+      "post": {
+        "description": "Expire every hold whose TTL has passed (FR-RES-04).\n\nStaff-only: it is an operational action that frees slots, and a customer\ncould otherwise clear a rival's hold. The same domain method backs any\nscheduled job, so there is exactly one expiry implementation to keep correct.",
+        "operationId": "expire_holds_api_v1_reservations_expire_holds_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Expire Holds Api V1 Reservations Expire Holds Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Sweep lapsed holds to EXPIRED",
+        "tags": [
+          "reservation",
+          "reservation"
+        ]
+      }
+    },
+    "/api/v1/reservations/stats": {
+      "get": {
+        "description": "Reservation counts and seatings over a dining-date range (serves FR-ANA-02/03/04).\n\nExists because ``REQUIREMENTS.md``:152 forbids the analytics module from\nwriting cross-module SQL — the dashboard must consume aggregates that M2\nprovides. Returns raw counts; M6 owns the ratio definitions (the no-show rate\nformula is FR-ANA-04's, not this module's).\n\nManager/admin only: these are aggregate business figures spanning every\ncustomer's bookings, which REQUIREMENTS.md:34 scopes to the manager role. A\ncustomer token gets 30003, not 401 — the caller is identified, just not\nallowed.\n\nFiltering is on the **dining date** (``slot_date``), not the order date.",
+        "operationId": "get_reservation_stats_api_v1_reservations_stats_get",
+        "parameters": [
+          {
+            "description": "Inclusive start of the dining-date range, e.g. 2026-11-01.",
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start of the dining-date range, e.g. 2026-11-01.",
+              "title": "Date From"
+            }
+          },
+          {
+            "description": "Inclusive end of the dining-date range, e.g. 2026-11-30.",
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end of the dining-date range, e.g. 2026-11-30.",
+              "title": "Date To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Reservation Stats Api V1 Reservations Stats Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reservation aggregates for the manager dashboard",
+        "tags": [
+          "reservation",
+          "reservation"
+        ]
+      }
+    },
+    "/api/v1/reservations/{reservation_id}": {
+      "get": {
+        "description": "One reservation; a customer may only fetch their own.",
+        "operationId": "get_reservation_api_v1_reservations__reservation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reservation_id",
+            "required": true,
+            "schema": {
+              "title": "Reservation Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Reservation Api V1 Reservations  Reservation Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get one reservation",
         "tags": [
           "reservation",
           "reservation"
@@ -875,6 +3803,7 @@
     },
     "/api/v1/reservations/{reservation_id}/cancel": {
       "post": {
+        "description": "Cancel one's own ``HELD`` or ``CONFIRMED`` booking (RESV-05).\n\nA ``SEATED`` booking is not cancellable: the guest is already at the table,\nand the state machine rejects it with 20003 rather than this route special\ncasing it.",
         "operationId": "cancel_reservation_api_v1_reservations__reservation_id__cancel_post",
         "parameters": [
           {
@@ -916,7 +3845,119 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Cancel Reservation",
+        "summary": "Cancel a reservation",
+        "tags": [
+          "reservation",
+          "reservation"
+        ]
+      }
+    },
+    "/api/v1/reservations/{reservation_id}/confirm": {
+      "post": {
+        "description": "``HELD -> CONFIRMED`` on explicit customer action (FR-RES-02).\n\nReturns ``code 20002`` if the hold already lapsed: the slot has been released\nand may already belong to someone else, so confirming it would be an\noverbooking.",
+        "operationId": "confirm_reservation_api_v1_reservations__reservation_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reservation_id",
+            "required": true,
+            "schema": {
+              "title": "Reservation Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Confirm Reservation Api V1 Reservations  Reservation Id  Confirm Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Confirm a held reservation",
+        "tags": [
+          "reservation",
+          "reservation"
+        ]
+      }
+    },
+    "/api/v1/reservations/{reservation_id}/status": {
+      "patch": {
+        "description": "Move a reservation to any legal state (FR-RES-05/06).\n\nStaff-only. An illegal transition — ``COMPLETED -> SEATED``, or anything out\nof a terminal state — returns ``code 20003`` whatever the request says; the\nstate machine, not this route, decides.\n\n``EXPIRED`` is not reachable here: it is produced only by the expiry sweep, so\nfreeing a slot by voiding a hold always shows up in the audit trail as an\nexpiry rather than as a routine status change.\n\nThis overlaps ``PATCH /api/v1/staff/reservations/{id}`` (M3's route), which\ncalls the same service method. Both are kept because the staff frontend is\nalready wired to its own path; see the module docstring on contract drift.",
+        "operationId": "set_status_api_v1_reservations__reservation_id__status_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reservation_id",
+            "required": true,
+            "schema": {
+              "title": "Reservation Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusUpdateSchema"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Set Status Api V1 Reservations  Reservation Id  Status Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set a reservation's status",
         "tags": [
           "reservation",
           "reservation"
@@ -941,7 +3982,9 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ReviewResponse_"
+                  "additionalProperties": true,
+                  "title": "Response Create Review Api V1 Reviews  Post",
+                  "type": "object"
                 }
               }
             },
@@ -971,7 +4014,6 @@
     },
     "/api/v1/reviews/dishes/ranking": {
       "get": {
-        "description": "Get dish ranking sorted by Bayesian average score descending.",
         "operationId": "get_dish_bayesian_ranking_api_v1_reviews_dishes_ranking_get",
         "parameters": [
           {
@@ -990,7 +4032,9 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_list_DishRankingResponse__"
+                  "additionalProperties": true,
+                  "title": "Response Get Dish Bayesian Ranking Api V1 Reviews Dishes Ranking Get",
+                  "type": "object"
                 }
               }
             },
@@ -1008,6 +4052,125 @@
           }
         },
         "summary": "Get Dish Bayesian Ranking",
+        "tags": [
+          "review"
+        ]
+      }
+    },
+    "/api/v1/reviews/moderation": {
+      "get": {
+        "operationId": "list_pending_moderations_api_v1_reviews_moderation_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "skip",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Skip",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModerationListResponse"
+                  },
+                  "title": "Response List Pending Moderations Api V1 Reviews Moderation Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Pending Moderations",
+        "tags": [
+          "review"
+        ]
+      }
+    },
+    "/api/v1/reviews/moderation/{review_id}": {
+      "patch": {
+        "operationId": "moderate_review_api_v1_reviews_moderation__review_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "title": "Review Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModerationUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModerationListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Moderate Review",
         "tags": [
           "review"
         ]
@@ -1043,7 +4206,7 @@
     },
     "/api/v1/staff/orders/{order_id}": {
       "patch": {
-        "description": "Update an order's status (FR-ORD-04).",
+        "description": "Advance an order's status (FR-ORD-04).",
         "operationId": "update_order_status_api_v1_staff_orders__order_id__patch",
         "parameters": [
           {
@@ -1056,6 +4219,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderStatusUpdateSchema"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -1133,6 +4306,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReservationStatusUpdateSchema"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

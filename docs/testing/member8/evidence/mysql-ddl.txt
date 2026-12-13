@@ -1,0 +1,69 @@
+MySQL 8.4.13
+CREATE TABLE `dining_tables` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `table_no` varchar(20) NOT NULL,
+  `zone` varchar(50) DEFAULT NULL,
+  `seats` int NOT NULL,
+  `status` varchar(20) NOT NULL DEFAULT 'available',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_dining_tables_table_no` (`table_no`),
+  CONSTRAINT `ck_dining_tables_seats_positive` CHECK ((`seats` > 0)),
+  CONSTRAINT `ck_dining_tables_status_valid` CHECK ((`status` in (_utf8mb4'available',_utf8mb4'occupied',_utf8mb4'inactive')))
+) ENGINE=InnoDB AUTO_INCREMENT=6 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+CREATE TABLE `user_coupons` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `user_id` varchar(64) NOT NULL,
+  `coupon_id` int NOT NULL,
+  `status` enum('AVAILABLE','USED','EXPIRED','CANCELLED') NOT NULL,
+  `issued_at` datetime NOT NULL,
+  `expires_at` datetime NOT NULL,
+  `used_at` datetime DEFAULT NULL,
+  `order_id` varchar(128) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_user_coupon_ownership` (`user_id`,`coupon_id`),
+  KEY `ix_user_coupons_user_id` (`user_id`),
+  KEY `ix_user_coupons_coupon_id` (`coupon_id`),
+  KEY `ix_user_coupons_order_id` (`order_id`),
+  KEY `ix_user_coupons_user_status` (`user_id`,`status`),
+  CONSTRAINT `fk_user_coupons_coupon_id_coupons` FOREIGN KEY (`coupon_id`) REFERENCES `coupons` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+CREATE TABLE `dishes` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `name` varchar(100) NOT NULL,
+  `category` varchar(50) NOT NULL,
+  `price` float NOT NULL,
+  `description` varchar(255) DEFAULT NULL,
+  `image_url` varchar(255) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `ix_dishes_id` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+CREATE TABLE `orders` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `customer_name` varchar(100) NOT NULL,
+  `total_price` float NOT NULL,
+  `status` varchar(20) NOT NULL,
+  `created_at` datetime NOT NULL,
+  `user_id` varchar(64) DEFAULT NULL,
+  `reservation_id` int DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `ix_orders_id` (`id`),
+  KEY `ix_orders_reservation_id` (`reservation_id`),
+  CONSTRAINT `fk_orders_reservation_id_reservations` FOREIGN KEY (`reservation_id`) REFERENCES `reservations` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+CREATE TABLE `order_items` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `order_id` int NOT NULL,
+  `dish_id` int NOT NULL,
+  `quantity` int NOT NULL,
+  `price` float NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `fk_order_items_dish_id_dishes` (`dish_id`),
+  KEY `fk_order_items_order_id_orders` (`order_id`),
+  KEY `ix_order_items_id` (`id`),
+  CONSTRAINT `fk_order_items_dish_id_dishes` FOREIGN KEY (`dish_id`) REFERENCES `dishes` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_order_items_order_id_orders` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+DB-02 default probe (datetime.datetime(2026, 12, 10, 8, 16, 10), datetime.datetime(2026, 12, 10, 8, 16, 10), 1)
+DB-03 float probe [(12.35, Decimal('12.3500003815')), (37.05, Decimal('37.0499992371'))]

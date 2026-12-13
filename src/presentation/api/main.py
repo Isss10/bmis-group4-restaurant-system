@@ -21,7 +21,6 @@ from src.common.envelope import Envelope
 from src.common.middleware import REQUEST_ID_ATTR, configure_logging, register_middleware
 from src.common.security import CurrentUser, Role
 from src.data.database import reset_engine
-from src.presentation.api.routers.dining_table import router as dining_table_router
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +37,7 @@ Restaurant reservation and food-ordering system — JC2001 BMIS Group 4.
 | Membership & loyalty (auth, points, tiers, coupons) | `/api/v1/membership` | (c) |
 | Ratings & reviews (ordering-verified, Bayesian ranking) | `/api/v1/reviews` | (c) |
 | Analytics (manager dashboard, recommender) | `/api/v1/analytics` | (e) |
+| Dining table catalogue | `/api/v1/dining-tables` | (d), (e) |
 
 **Authentication** — JWT bearer tokens. Click *Authorize* and paste the token
 returned by the login endpoint.
@@ -123,11 +123,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(_build_root_router(cfg))
     app.include_router(_build_health_router())
     app.include_router(_build_auth_router())
-    app.include_router(dining_table_router)
 
     from src.presentation.api.routers.membership import install_membership
 
     install_membership(app)
+
+    # Loyalty is separate from membership authentication.
+    from src.presentation.api.routers.loyalty import router as loyalty_router
+
+    app.include_router(loyalty_router, prefix="/api/v1/membership", tags=["membership"])
 
     _register_module_routers(app)
     return app
@@ -220,6 +224,7 @@ _MODULE_ROUTERS: dict[str, tuple[str, str]] = {
     "membership": ("src.presentation.api.routers.membership", "/api/v1/membership"),
     "review": ("src.presentation.api.routers.review", "/api/v1/reviews"),
     "analytics": ("src.presentation.api.routers.analytics", "/api/v1/analytics"),
+    "dining_table": ("src.presentation.api.routers.dining_table", "/api/v1/dining-tables"),
 }
 
 

@@ -1,0 +1,2 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="2" time="0.205" timestamp="2026-12-08T00:26:20.104656+08:00"><testcase classname="tests.unit.test_member7_lost_update" name="test_two_sessions_reject_lost_update" time="0.135" /><testcase classname="tests.unit.test_member7_lost_update" name="test_service_maps_stale_version_to_20004" time="0.001" /></testsuite></testsuites>

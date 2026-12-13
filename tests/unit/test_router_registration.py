@@ -43,6 +43,7 @@ FROZEN_BASE_PATHS: dict[str, str] = {
     "membership": "/api/v1/membership",
     "review": "/api/v1/reviews",
     "analytics": "/api/v1/analytics",
+    "dining_table": "/api/v1/dining-tables",
 }
 
 # ARCHITECTURE.md §3 says the common tier may import "nothing in `src/`", read

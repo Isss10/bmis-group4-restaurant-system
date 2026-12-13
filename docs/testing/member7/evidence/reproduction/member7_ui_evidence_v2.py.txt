@@ -1,0 +1,528 @@
+"""Member7 browser evidence collector v2 for baseline 45786b7.
+Run from the acceptance repository root with its Python 3.11 venv.
+Uses only an isolated SQLite database, synthetic users and loopback HTTP.
+"""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import traceback
+import zipfile
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from threading import Thread
+from urllib.parse import urlsplit
+import re
+
+ROOT = Path.cwd()
+BASELINE = "45786b7a2b55593b7dc4402532adf61794b1396a"
+BRANCH = "member7-final-acceptance"
+
+
+def git(*args):
+    return subprocess.check_output(
+        ["git", *args], cwd=ROOT, text=True, encoding="utf-8"
+    ).strip()
+
+
+def verify_workspace():
+    if git("branch", "--show-current") != BRANCH or git("rev-parse", "HEAD") != BASELINE:
+        raise RuntimeError("Wrong branch or baseline; no test was started.")
+    if subprocess.run(["git", "diff", "HEAD", "--quiet"], cwd=ROOT).returncode != 0:
+        raise RuntimeError("Tracked files differ from HEAD; review changes first.")
+    if (ROOT / ".env").exists() or any(k.upper().startswith("APP_") for k in os.environ):
+        raise RuntimeError("Existing APP_* or .env detected; database safety review required.")
+    if not (ROOT / "frontend/dist/index.html").is_file():
+        raise RuntimeError("The main frontend build is missing.")
+    if sys.version_info[:2] != (3, 11):
+        raise RuntimeError("Run with the project's Python 3.11 virtual environment.")
+
+
+def run_ui(stage, result):
+    # Configure before importing any application modules.
+    os.environ.update(
+        APP_ENVIRONMENT="testing",
+        APP_DB_NAME="member7_ui_fixture",
+        APP_JWT_SECRET_KEY=secrets.token_urlsafe(48),
+        APP_RATE_LIMIT_ENABLED="false",
+        APP_CORS_ORIGINS="http://localhost:5173",
+    )
+    sys.path.insert(0, str(ROOT))
+
+    import uvicorn
+    from fastapi.responses import FileResponse
+    from fastapi.staticfiles import StaticFiles
+    from playwright.sync_api import expect, sync_playwright
+    from sqlalchemy import select
+
+    import src.data.database as db
+    from scripts.member4_system_audit import (
+        AuthPolicyLock, Dish, MembershipTier, StaticPool, User, create_app,
+        create_engine, get_settings, hash_password, import_all_models, sessionmaker,
+    )
+    from src.application.reservation.models import Reservation
+    from src.data.models.order import Order
+
+    def forbidden_database(*args, **kwargs):
+        raise RuntimeError("External database connection prohibited in this audit.")
+
+    db._build_engine = forbidden_database
+    import_all_models()
+    engine = create_engine(
+        "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}
+    )
+    factory = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
+    db._engine, db._session_factory = engine, factory
+    password = secrets.token_urlsafe(24)
+    password_hash = hash_password(password)
+    shots = stage / "screenshots"
+    shots.mkdir()
+    checks = result["checks"]
+    network = result["browser_api_responses"]
+
+    def step(name):
+        result["last_step"] = name
+        print(f"STEP: {name}", flush=True)
+
+    def observe(response):
+        # Do not record headers, query strings, cookies, bodies or tokens.
+        path = urlsplit(response.url).path
+        if path.startswith("/api/"):
+            network.append({
+                "method": response.request.method,
+                "path": path,
+                "http_status": response.status,
+            })
+
+    def mark(name, value=True):
+        checks[name] = value
+        print(f"{name}: {value}", flush=True)
+
+    def snap(page, name):
+        page.screenshot(path=str(shots / f"{name}.png"), full_page=True, animations="disabled")
+        print(f"Saved {name}.png", flush=True)
+
+    def matching(method, path):
+        return lambda r: (
+            r.request.method == method
+            and urlsplit(r.url).path.rstrip("/") == path.rstrip("/")
+            and r.status not in (301, 302, 303, 307, 308)
+        )
+
+    def ok(response, expected=None):
+        path = urlsplit(response.url).path
+        try:
+            body = response.json()
+        except Exception:
+            body = {}
+        assert response.ok, (
+            f"HTTP {response.status} at {path}; "
+            f"code={body.get('code')}, request_id={body.get('request_id')}"
+            if isinstance(body, dict) else f"HTTP {response.status} at {path}"
+        )
+        assert isinstance(body, dict), f"Expected envelope at {path}"
+        assert body.get("code") == 0, f"Business error {body.get('code')} at {path}"
+        if expected is not None:
+            assert response.status == expected, f"Expected HTTP {expected}, got {response.status}"
+        return body["data"]
+
+    def enum_text(value):
+        return str(getattr(value, "value", value)).upper()
+
+    try:
+        db.Base.metadata.create_all(engine)
+        with factory.begin() as session:
+            session.add(AuthPolicyLock(id=1))
+            session.add(MembershipTier(
+                name="BRONZE", min_qualifying_spend=0, discount_rate=0, is_active=True
+            ))
+            for uid, role in enumerate(("customer", "waiter", "manager"), 1):
+                session.add(User(
+                    id=uid, email_normalized=f"{role}@example.com",
+                    display_name=f"Demo {role.title()}", password_hash=password_hash,
+                    role=role, is_active=True, auth_version=1,
+                ))
+            session.add(Dish(name="Demo Roast Chicken", category="Main", price=25))
+
+        app = create_app(get_settings())
+        app.state.membership_session_factory = factory
+        dist = ROOT / "frontend/dist"
+        app.mount("/assets", StaticFiles(directory=str(dist / "assets")), name="ui-assets")
+
+        @app.get("/index.html", include_in_schema=False)
+        def ui_index():
+            return FileResponse(dist / "index.html")
+
+        @app.get("/favicon.svg", include_in_schema=False)
+        def ui_favicon():
+            return FileResponse(dist / "favicon.svg")
+
+        @app.get("/icons.svg", include_in_schema=False)
+        def ui_icons():
+            return FileResponse(dist / "icons.svg")
+
+        # No root StaticFiles mount and no API rewriting: the real FastAPI
+        # router handles slash redirects and business logic.
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            origin = f"http://127.0.0.1:{sock.getsockname()[1]}"
+            server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
+            thread = Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+            thread.start()
+            try:
+                until = time.monotonic() + 15
+                while not server.started and thread.is_alive() and time.monotonic() < until:
+                    time.sleep(0.05)
+                if not server.started:
+                    raise RuntimeError("Local evidence server did not start.")
+
+                with sync_playwright() as pw:
+                    browser = pw.chromium.launch(channel="msedge", headless=True)
+                    page = None
+                    try:
+                        def new_page():
+                            context = browser.new_context(
+                                viewport={"width": 1440, "height": 960},
+                                device_scale_factor=1,
+                            )
+                            p = context.new_page()
+                            p.set_default_timeout(10000)
+                            p.on("response", observe)
+                            return p
+
+                        def login_api(target, role):
+                            data = ok(target.request.post(
+                                origin + "/api/v1/auth/login",
+                                headers={"Origin": origin},
+                                data={"email": f"{role}@example.com", "password": password},
+                            ), 200)
+                            assert data["user"]["role"] == role
+                            return data["access_token"]
+
+                        def auth(token):
+                            return {"Authorization": f"Bearer {token}"}
+
+                        def api(target, method, path, token=None, data=None):
+                            headers = {"Origin": origin}
+                            if token:
+                                headers.update(auth(token))
+                            options = {"headers": headers}
+                            if data is not None:
+                                options["data"] = data
+                            return target.request.fetch(origin + path, method=method, **options)
+
+                        # Module 1: actual booking through the Vue page.
+                        step("menu_and_customer_login")
+                        customer = new_page()
+                        page = customer
+                        customer.goto(origin + "/index.html")
+                        customer_token = login_api(customer, "customer")
+                        customer.evaluate("(t) => localStorage.setItem('token', t)", customer_token)
+                        expect(customer.get_by_text("Demo Roast Chicken", exact=True)).to_be_visible()
+                        snap(customer, "01_menu")
+                        mark("menu_loaded_ui")
+
+                        # Read-only diagnostic: verify both spellings of the
+                        # reservation list using real auth. No URL rewriting.
+                        step("reservation_route_diagnostic")
+                        canonical = customer.request.get(
+                            origin + "/api/v1/reservations",
+                            headers=auth(customer_token), max_redirects=0,
+                        )
+                        slash = customer.request.get(
+                            origin + "/api/v1/reservations/",
+                            headers=auth(customer_token), max_redirects=0,
+                        )
+                        followed = customer.request.get(
+                            origin + "/api/v1/reservations/",
+                            headers=auth(customer_token),
+                        )
+                        result["reservation_route_diagnostic"] = {
+                            "canonical_get": canonical.status,
+                            "trailing_slash_get_no_follow": slash.status,
+                            "trailing_slash_get_followed": followed.status,
+                        }
+                        ok(canonical, 200)
+                        ok(followed, 200)
+                        mark("reservation_list_route_accessible")
+
+                        step("booking_via_ui")
+                        customer.get_by_role("button", name="Book a Table", exact=True).click()
+                        customer.locator('input[type="date"]').fill(
+                            (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
+                        )
+                        customer.locator(".booking-container select").select_option("18:00:00")
+                        snap(customer, "02_booking_form")
+                        with customer.expect_response(matching("POST", "/api/v1/reservations")) as r:
+                            customer.get_by_role("button", name="Book Now", exact=True).click()
+                        booking = ok(r.value)
+                        rid = booking["id"]
+                        expect(customer.get_by_text("Status: HELD", exact=True)).to_be_visible()
+                        with factory() as session:
+                            persisted = session.get(Reservation, rid)
+                            assert persisted is not None
+                            assert enum_text(persisted.status) == "HELD"
+                            assert str(persisted.user_id) == "1"
+                        mark("booking_via_ui")
+                        result["reservation_id"] = rid
+                        snap(customer, "03_booking_held")
+
+                        step("duplicate_booking_via_ui")
+                        with customer.expect_response(matching("POST", "/api/v1/reservations")) as r:
+                            customer.get_by_role("button", name="Book Now", exact=True).click()
+                        assert r.value.status == 409
+                        assert r.value.json()["code"] == 20001
+                        expect(customer.get_by_text(
+                            "This table and time is already booked.", exact=True
+                        )).to_be_visible()
+                        mark("duplicate_booking_ui_http_409_code_20001")
+                        snap(customer, "04_duplicate_booking")
+
+                        step("confirmation_via_api")
+                        # The customer Vue page does not expose a confirm button.
+                        # Use the real API and label this step accordingly.
+                        confirmed = ok(api(
+                            customer, "POST", f"/api/v1/reservations/{rid}/confirm",
+                            customer_token, {},
+                        ))
+                        assert enum_text(confirmed["status"]) == "CONFIRMED"
+                        mark("reservation_confirmed_via_api")
+                        customer.get_by_role("button", name="Menu", exact=True).click()
+                        customer.get_by_role("button", name="Book a Table", exact=True).click()
+                        expect(customer.get_by_text("Status: CONFIRMED", exact=True)).to_be_visible()
+                        snap(customer, "05_booking_confirmed_via_api")
+
+                        step("checkout_via_ui")
+                        # Module 2: actual customer checkout through Vue.
+                        customer.get_by_role("button", name="Menu", exact=True).click()
+                        customer.get_by_role("button", name="Add to Cart", exact=True).click()
+                        customer.get_by_label("Name on order").fill("Member7 Demo Order")
+                        customer.get_by_label("Reservation ID").fill(str(rid))
+                        snap(customer, "06_checkout")
+                        with customer.expect_response(matching("POST", "/api/v1/orders")) as r:
+                            customer.get_by_role("button", name="Submit Order", exact=True).click()
+                        order_data = ok(r.value)
+                        oid = order_data["id"]
+                        with factory() as session:
+                            order = session.get(Order, oid)
+                            assert order is not None
+                            assert str(order.user_id) == "1" and order.reservation_id == rid
+                            assert float(order.total_price) == 25.0
+                        expect(customer.get_by_text("Your cart is empty", exact=True)).to_be_visible()
+                        result["order_id"] = oid
+                        mark("checkout_via_ui_and_database")
+                        snap(customer, "07_order_submitted")
+
+                        step("staff_login_and_lists")
+                        # Real staff login and state transitions via the staff UI.
+                        staff = new_page()
+                        page = staff
+                        staff.goto(origin + "/index.html")
+                        staff.get_by_role("button", name="Staff Desk", exact=True).click()
+                        snap(staff, "08_staff_login")
+                        staff.get_by_label("Email", exact=True).fill("waiter@example.com")
+                        staff.get_by_label("Password", exact=True).fill(password)
+                        with staff.expect_response(matching("POST", "/api/v1/auth/login")) as r:
+                            staff.get_by_role("button", name="Sign in", exact=True).click()
+                        staff_identity = ok(r.value, 200)
+                        assert staff_identity["user"]["role"] == "waiter"
+                        waiter_token = staff_identity["access_token"]
+                        expect(staff.locator(".workspace")).to_be_visible()
+                        reservation_row = staff.locator("table").nth(0).locator("tbody tr").first
+                        order_row = staff.locator("table").nth(1).locator("tbody tr").first
+                        expect(reservation_row.locator(".badge")).to_have_text(
+                            re.compile("^CONFIRMED$", re.I)
+                        )
+                        expect(order_row.locator(".badge")).to_have_text(
+                            re.compile("^PENDING$", re.I)
+                        )
+                        mark("staff_login_and_live_lists")
+                        snap(staff, "09_staff_live_lists")
+
+                        def move(row, resource, row_id, status):
+                            step(f"staff_{resource}_{status.lower()}")
+                            path = f"/api/v1/staff/{resource}/{row_id}"
+                            with staff.expect_response(matching("PATCH", path)) as resp:
+                                row.get_by_role("button", name=status, exact=True).click()
+                            ok(resp.value, 200)
+                            expect(row.locator(".badge")).to_have_text(
+                                re.compile("^" + status + "$", re.I)
+                            )
+                            mark(f"ui_{resource}_{status.lower()}")
+
+                        move(reservation_row, "reservations", rid, "SEATED")
+                        snap(staff, "10_reservation_seated")
+                        for status in ("ACCEPTED", "PREPARING", "SERVED", "COMPLETED"):
+                            move(order_row, "orders", oid, status)
+                            if status in ("PREPARING", "COMPLETED"):
+                                snap(staff, f"11_order_{status.lower()}")
+                        move(reservation_row, "reservations", rid, "COMPLETED")
+                        snap(staff, "12_reservation_completed")
+
+                        with factory() as session:
+                            assert enum_text(session.get(Reservation, rid).status) == "COMPLETED"
+                            assert enum_text(session.get(Order, oid).status) == "COMPLETED"
+                        mark("final_order_and_reservation_persisted")
+
+                        step("loyalty_api")
+                        # Module 3: loyalty is an API check, not an invented UI.
+                        member = ok(api(
+                            customer, "GET", "/api/v1/membership/me", customer_token
+                        ), 200)
+                        balance = member["points_balance"]
+                        replay = ok(api(
+                            staff, "POST", f"/api/v1/membership/events/orders/{oid}/completed",
+                            waiter_token, {"user_id": "1", "paid_amount": "25.00"},
+                        ), 200)
+                        balance_after = ok(api(
+                            customer, "GET", "/api/v1/membership/me", customer_token
+                        ), 200)["points_balance"]
+                        result["loyalty_api"] = {
+                            "points_balance": balance,
+                            "completion_replay_duplicate": replay["duplicate"],
+                            "points_balance_after_replay": balance_after,
+                        }
+                        mark("loyalty_points_and_idempotency_api",
+                             balance > 0 and replay["duplicate"] is True and balance_after == balance)
+
+                        step("review_api")
+                        # Module 4: capture observed review API result and known contract failures.
+                        review = api(customer, "POST", "/api/v1/reviews/", customer_token, {
+                            "customer_id": 1, "dish_id": 1, "order_id": oid, "rating": 5,
+                        })
+                        ranking = api(customer, "GET", "/api/v1/reviews/dishes/ranking")
+                        review_body, ranking_body = review.json(), ranking.json()
+                        result["review_api"] = {
+                            "submission_http": review.status,
+                            "submission_code": review_body.get("code"),
+                            "ranking_http": ranking.status,
+                            "ranking_timestamp_present": bool(ranking_body.get("timestamp")),
+                            "ranking_data": ranking_body.get("data"),
+                        }
+                        mark("completed_order_review_api",
+                             review.status == 201 and review_body.get("code") == 0)
+                        mark("review_ranking_timestamp",
+                             ranking.ok and bool(ranking_body.get("timestamp")))
+                        mark("unmoderated_review_excluded",
+                             ranking.ok and isinstance(ranking_body.get("data"), list)
+                             and not any(str(row.get("dish_id")) == "1"
+                                         for row in ranking_body["data"]))
+
+                        step("manager_dashboard_ui")
+                        # Module 5: actual manager dashboard using a genuine manager session.
+                        manager = new_page()
+                        page = manager
+                        manager.goto(origin + "/index.html")
+                        manager_token = login_api(manager, "manager")
+                        manager.evaluate("(t) => localStorage.setItem('token', t)", manager_token)
+                        summary = ok(api(
+                            manager, "GET", "/api/v1/analytics/summary", manager_token
+                        ), 200)
+                        result["analytics_api"] = summary
+                        mark("analytics_completed_sale_api",
+                             float(summary["total_revenue"]) == 25.0 and summary["total_orders"] == 1)
+                        manager.get_by_role("button", name="Manager Dashboard", exact=True).click()
+                        expect(manager.get_by_role("heading", name="Business Overview")).to_be_visible()
+                        expect(manager.locator(".metric-card").filter(
+                            has_text="Total Revenue"
+                        ).locator(".metric-value")).to_have_text("$25.00")
+                        expect(manager.locator(".metric-card").filter(
+                            has_text="Completed Orders"
+                        ).locator(".metric-value")).to_have_text("1")
+                        expect(manager.locator(".dashboard-error")).to_have_count(0)
+                        manager.locator(".chart-container canvas").first.wait_for(state="visible")
+                        manager.wait_for_timeout(700)
+                        snap(manager, "13_manager_dashboard")
+                        mark("manager_dashboard_ui")
+                    except Exception:
+                        if page is not None:
+                            try:
+                                page.wait_for_timeout(350)
+                                snap(page, "failure_last_page")
+                            except Exception:
+                                pass
+                        raise
+                    finally:
+                        browser.close()
+            finally:
+                server.should_exit = True
+                thread.join(timeout=10)
+    finally:
+        engine.dispose()
+
+
+def main():
+    verify_workspace()
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    stage = ROOT.parent / f"Member7-UI-v2-{stamp}"
+    stage.mkdir()
+    shutil.copy2(Path(__file__).resolve(), stage / "member7_ui_evidence_v2.py")
+    (stage / "git-status.txt").write_text(
+        f"Time: {datetime.now().astimezone().isoformat()}\n"
+        f"Branch: {git('branch', '--show-current')}\n"
+        f"Commit: {git('rev-parse', 'HEAD')}\n"
+        f"Git status:\n{git('status', '--short')}\n", encoding="utf-8"
+    )
+    result = {
+        "baseline": BASELINE,
+        "script_version": 2,
+        "static_serving": "Explicit static routes only; native FastAPI slash redirects.",
+        "browser_api_responses": [],
+        "last_step": "initialization",
+        "database": "isolated in-memory SQLite",
+        "browser": "Microsoft Edge, headless",
+        "data": "synthetic test data",
+        "checks": {},
+        "limitations": [
+            "Customer and manager sessions obtained through genuine login API, then token placed in browser localStorage.",
+            "Customer reservation confirmation uses the API; the UI only displays its result.",
+            "Loyalty and review checks use the actual APIs, not a user-facing page.",
+            "Independent membership frontend and recommendation UI not tested by this script.",
+            "Not a real MySQL concurrency test.",
+        ],
+    }
+    try:
+        run_ui(stage, result)
+        result["execution_completed"] = True
+    except Exception:
+        result["execution_completed"] = False
+        result["execution_error_type"] = type(sys.exc_info()[1]).__name__
+        result["execution_failed_at"] = result["last_step"]
+        (stage / "failure.txt").write_text(traceback.format_exc(), encoding="utf-8")
+        print(traceback.format_exc(), file=sys.stderr)
+    finally:
+        result["passed_checks"] = sum(v is True for v in result["checks"].values())
+        result["failed_checks"] = [k for k, v in result["checks"].items() if v is not True]
+        result["screenshot_files"] = sorted(
+            f.name for f in (stage / "screenshots").glob("*.png")
+        )
+        result["all_checks_passed"] = (
+            result.get("execution_completed") is True
+            and bool(result["checks"]) and not result["failed_checks"]
+        )
+        (stage / "ui-results.json").write_text(
+            json.dumps(result, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
+        )
+        archive = stage.with_suffix(".zip")
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
+            for path in sorted(stage.rglob("*")):
+                if path.is_file():
+                    z.write(path, path.relative_to(stage.parent))
+        with zipfile.ZipFile(archive) as z:
+            if z.testzip() is not None:
+                raise RuntimeError("Evidence ZIP failed validation")
+        print("\nEvidence ZIP:", archive)
+        print("Execution completed:", result.get("execution_completed"))
+        print("Passed checks:", result["passed_checks"])
+        print("Failed checks:", result["failed_checks"])
+        return 0 if result["all_checks_passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

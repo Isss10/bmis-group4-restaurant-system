@@ -1,0 +1,16 @@
+{
+  "format_version": 1,
+  "dining_tables": [
+    {"id": 42, "table_no": "LEGACY-42", "seats": 4, "zone": "main", "status": "available"}
+  ],
+  "dishes": [
+    {"id": 51, "name": "Imported sample meal", "category": "main", "price": "12.35"}
+  ],
+  "reservations": [],
+  "orders": [
+    {"id": 61, "customer_name": "Synthetic guest", "total_amount": "37.05", "status": "COMPLETED", "created_at": "2026-01-01T12:00:00Z"}
+  ],
+  "order_items": [
+    {"id": 71, "order_id": 61, "dish_id": 51, "quantity": 3, "unit_price": "12.35"}
+  ]
+}

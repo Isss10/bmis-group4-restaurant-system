@@ -1,0 +1,300 @@
+{
+  "all_checks_passed": false,
+  "analytics_api": {
+    "availability": {
+      "demand_heatmap": true,
+      "no_show_rate": true,
+      "orders": true,
+      "revenue": true,
+      "table_turnover": false
+    },
+    "avg_turnover": null,
+    "noshow_rate": null,
+    "total_orders": 1,
+    "total_reservations": 0,
+    "total_revenue": 25.0
+  },
+  "baseline": "45786b7a2b55593b7dc4402532adf61794b1396a",
+  "browser": "Microsoft Edge, headless",
+  "browser_api_responses": [
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/orders/menu"
+    },
+    {
+      "http_status": 307,
+      "method": "GET",
+      "path": "/api/v1/reservations/"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/reservations"
+    },
+    {
+      "http_status": 307,
+      "method": "POST",
+      "path": "/api/v1/reservations/"
+    },
+    {
+      "http_status": 200,
+      "method": "POST",
+      "path": "/api/v1/reservations"
+    },
+    {
+      "http_status": 307,
+      "method": "GET",
+      "path": "/api/v1/reservations/"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/reservations"
+    },
+    {
+      "http_status": 307,
+      "method": "POST",
+      "path": "/api/v1/reservations/"
+    },
+    {
+      "http_status": 409,
+      "method": "POST",
+      "path": "/api/v1/reservations"
+    },
+    {
+      "http_status": 307,
+      "method": "GET",
+      "path": "/api/v1/reservations/"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/reservations"
+    },
+    {
+      "http_status": 200,
+      "method": "POST",
+      "path": "/api/v1/orders/"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/orders/menu"
+    },
+    {
+      "http_status": 200,
+      "method": "POST",
+      "path": "/api/v1/auth/login"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/staff/reservations"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/staff/orders"
+    },
+    {
+      "http_status": 200,
+      "method": "PATCH",
+      "path": "/api/v1/staff/reservations/1"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/staff/orders"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/staff/reservations"
+    },
+    {
+      "http_status": 200,
+      "method": "PATCH",
+      "path": "/api/v1/staff/orders/1"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/staff/orders"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/staff/reservations"
+    },
+    {
+      "http_status": 200,
+      "method": "PATCH",
+      "path": "/api/v1/staff/orders/1"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/staff/orders"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/staff/reservations"
+    },
+    {
+      "http_status": 200,
+      "method": "PATCH",
+      "path": "/api/v1/staff/orders/1"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/staff/orders"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/staff/reservations"
+    },
+    {
+      "http_status": 200,
+      "method": "PATCH",
+      "path": "/api/v1/staff/orders/1"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/staff/orders"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/staff/reservations"
+    },
+    {
+      "http_status": 200,
+      "method": "PATCH",
+      "path": "/api/v1/staff/reservations/1"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/staff/orders"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/staff/reservations"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/orders/menu"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/analytics/summary"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/analytics/revenue"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/analytics/demand-heatmap"
+    },
+    {
+      "http_status": 200,
+      "method": "GET",
+      "path": "/api/v1/analytics/table-turnover"
+    }
+  ],
+  "checks": {
+    "analytics_completed_sale_api": true,
+    "booking_via_ui": true,
+    "checkout_via_ui_and_database": true,
+    "completed_order_review_api": true,
+    "duplicate_booking_ui_http_409_code_20001": true,
+    "final_order_and_reservation_persisted": true,
+    "loyalty_points_and_idempotency_api": true,
+    "manager_dashboard_ui": true,
+    "menu_loaded_ui": true,
+    "reservation_confirmed_via_api": true,
+    "reservation_list_route_accessible": true,
+    "review_ranking_timestamp": false,
+    "staff_login_and_live_lists": true,
+    "ui_orders_accepted": true,
+    "ui_orders_completed": true,
+    "ui_orders_preparing": true,
+    "ui_orders_served": true,
+    "ui_reservations_completed": true,
+    "ui_reservations_seated": true,
+    "unmoderated_review_excluded": false
+  },
+  "data": "synthetic test data",
+  "database": "isolated in-memory SQLite",
+  "execution_completed": true,
+  "failed_checks": [
+    "review_ranking_timestamp",
+    "unmoderated_review_excluded"
+  ],
+  "last_step": "manager_dashboard_ui",
+  "limitations": [
+    "Customer and manager sessions obtained through genuine login API, then token placed in browser localStorage.",
+    "Customer reservation confirmation uses the API; the UI only displays its result.",
+    "Loyalty and review checks use the actual APIs, not a user-facing page.",
+    "Independent membership frontend and recommendation UI not tested by this script.",
+    "Not a real MySQL concurrency test."
+  ],
+  "loyalty_api": {
+    "completion_replay_duplicate": true,
+    "points_balance": 2,
+    "points_balance_after_replay": 2
+  },
+  "order_id": 1,
+  "passed_checks": 18,
+  "reservation_id": 1,
+  "reservation_route_diagnostic": {
+    "canonical_get": 200,
+    "trailing_slash_get_followed": 200,
+    "trailing_slash_get_no_follow": 307
+  },
+  "review_api": {
+    "ranking_data": [
+      {
+        "bayesian_score": 5.0,
+        "created_at": "2026-12-07T16:45:41",
+        "dish_id": 1,
+        "global_mean": 5.0,
+        "review_count": 1,
+        "updated_at": "2026-12-07T16:45:41"
+      }
+    ],
+    "ranking_http": 200,
+    "ranking_timestamp_present": false,
+    "submission_code": 0,
+    "submission_http": 201
+  },
+  "screenshot_files": [
+    "01_menu.png",
+    "02_booking_form.png",
+    "03_booking_held.png",
+    "04_duplicate_booking.png",
+    "05_booking_confirmed_via_api.png",
+    "06_checkout.png",
+    "07_order_submitted.png",
+    "08_staff_login.png",
+    "09_staff_live_lists.png",
+    "10_reservation_seated.png",
+    "11_order_completed.png",
+    "11_order_preparing.png",
+    "12_reservation_completed.png",
+    "13_manager_dashboard.png"
+  ],
+  "script_version": 2,
+  "static_serving": "Explicit static routes only; native FastAPI slash redirects."
+}
