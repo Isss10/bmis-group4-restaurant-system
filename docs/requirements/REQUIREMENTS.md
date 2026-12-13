@@ -182,7 +182,7 @@ aggregate endpoints or database views that M2/M5 provide (manual §4.6).
 
 | ID | Requirement | Priority | Owner |
 |---|---|---|---|
-| FR-MEM-01 | The system shall support registration and login for the four frozen roles, issuing a 60-minute access token and a 7-day refresh token. | Must | M10 |
+| FR-MEM-01 | Allow public customer registration, administrator-managed staff accounts and sign-in for all four roles. Successful sign-in issues a 60-minute access token and a seven-day refresh session by default. | Must | M10 |
 | FR-MEM-02 | The system shall enforce the frozen role-permission matrix (manual §4.4) server-side on every endpoint; a valid token with the wrong role yields `30003`, never `401`-as-403 confusion. | Must | M10 |
 | FR-MEM-03 | The system shall keep an **append-only** points ledger (`EARN / REDEEM / EXPIRE / ADJUST`); balances are derived by summing unexpired entries, never edited in place. | Must | M4 |
 | FR-MEM-04 | The system shall apply membership tiers (`BRONZE / SILVER / GOLD / PLATINUM`) with thresholds defined in the contract. | Should | M4 |

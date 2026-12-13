@@ -23,10 +23,10 @@ connected authenticated customer ordering with reservation linkage.
 The application recognises `customer`, `waiter`, `manager` and `admin`. Public
 registration creates a customer. The server validates and normalises the email
 and relies on a database uniqueness constraint to enforce one account for the
-normalised address even when registrations race. The membership service provides
-a bootstrap operation for the first administrator. Subsequent staff and admin
-accounts require an authenticated administrator. The installation guide records
-the command status for the verified deployment revision. [Installation and operating guide](../user-manual/MEMBERSHIP_AUTH.md#create-the-first-administrator)
+normalised address even when registrations race. A local bootstrap creates the
+first administrator. Subsequent staff and admin accounts require an authenticated
+administrator. This keeps the public request from choosing an elevated role.
+[Installation and operating guide](../user-manual/MEMBERSHIP_AUTH.md#create-the-first-administrator)
 
 A password is stored as a bcrypt hash. The work factor of 12 makes password
 verification deliberately expensive, and the login path verifies the password

@@ -38,11 +38,10 @@ email. Use the account management interface for subsequent account creation.
 python scripts/bootstrap_admin.py --email admin@example.com --display-name Administrator
 ```
 
-**Installation issue on the verified main revision `0d47197`.** The current
-script entry point exits without creating an account. The first-administrator
-step requires a revision with the bootstrap command restored. Confirm account
-creation by signing in and opening account management before opening public
-registration. [Script regression](https://github.com/Isss10/bmis-group4-restaurant-system/pull/30)
+The command prints the administrator ID on success. Confirm account creation by
+signing in and opening **Account management**. The bootstrap command requires an
+empty user table. Create subsequent staff accounts through **Account management**.
+[Administrator bootstrap implementation](https://github.com/Isss10/bmis-group4-restaurant-system/pull/89)
 
 ## Run the application
 
@@ -53,27 +52,22 @@ uvicorn src.presentation.api.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 The development API documentation is available at
-`http://127.0.0.1:8000/docs`. In a second terminal, use Node.js 22 and pnpm 11
-to start the membership frontend.
+`http://127.0.0.1:8000/docs`. Start the membership and restaurant frontends in
+separate terminals from the same checkout, using Node.js 22 and pnpm 11.
 
-```powershell
-cd src/presentation/membership
-pnpm install --frozen-lockfile
-pnpm dev
-```
-
-Open `http://localhost:5173`. Vite proxies `/api` to
-`http://127.0.0.1:8000`. If the frontend is opened on another origin, add it to
-the backend `APP_CORS_ORIGINS` allowlist. Use separate browser profiles or
-private sessions when testing accounts at the same time.
+Open `http://localhost:5173/` and select **Sign in or register**. The restaurant
+frontend forwards `/membership/` to port 5175 and `/api/` to port 8000. Use
+separate browser profiles when testing several accounts at the same time.
+[Frontend launch commands](../../src/presentation/membership/README.md#local-development)
 
 ## Customer accounts
 
 1. Open registration, enter an email address, display name and password, then
    submit. The application assigns the customer role.
 2. Sign in with the registered account to view the profile and current role.
-3. Reload the page to restore an active session through the refresh cookie.
-4. Sign out to revoke the current browser session.
+3. Select **Browse restaurant** to reserve a table or order using your reservation ID.
+4. Reopen **My Account** or reload the restaurant page to restore the browser session.
+5. Select **Sign out** under **My Account** to revoke the current browser session.
 
 The profile page displays account details. Points, membership tiers and coupons
 are served by the loyalty API. Wait for the specified retry period if the
@@ -103,6 +97,7 @@ pnpm build
 ```
 
 Use an isolated database in the testing environment when running MySQL
-integration tests. For production, serve `dist/` and `/api` from the same HTTPS
-site. Configure the production origin allowlist and use a dedicated database
+integration tests. For production, serve the restaurant at `/`, membership at
+`/membership/` and the API at `/api/` from the same HTTPS site. Configure the
+production origin allowlist and use a dedicated database
 account and JWT secret. [Testing and evaluation](../report/12-testing-evaluation.md)
