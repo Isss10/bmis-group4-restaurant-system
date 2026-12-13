@@ -3,14 +3,27 @@
     <h1 class="page-title">Restaurant Ordering System</h1>
 
     <nav class="page-nav">
-      <button @click="currentPage = 'ordering'">Menu</button>
-      <button @click="currentPage = 'booking'">Book a Table</button>
-      <button @click="currentPage = 'analytics'">Manager Dashboard</button>
-      <button @click="currentPage = 'staff'">Staff Desk</button>
+      <button @click="navigateTo('ordering')">Menu</button>
+      <button @click="navigateTo('booking')">Book a Table</button>
+      <button @click="navigateTo('analytics')">Manager Dashboard</button>
+      <button @click="navigateTo('staff')">Staff Desk</button>
       <a href="/membership/">{{ account ? 'My Account' : 'Sign in or register' }}</a>
     </nav>
 
-    <AnalyticsDashboard v-if="currentPage === 'analytics'" />
+    <AnalyticsDashboard
+      v-if="currentPage === 'analytics' && !restoringAccount && canViewAnalytics"
+    />
+    <section
+      v-else-if="currentPage === 'analytics' && restoringAccount"
+      class="session-message"
+      role="status"
+    >
+      Restoring manager session…
+    </section>
+    <section v-else-if="currentPage === 'analytics'" class="session-message">
+      <p>Sign in with a manager or administrator account to view analytics.</p>
+      <a href="/membership/">Sign in</a>
+    </section>
     <CustomerBooking v-else-if="currentPage === 'booking'" />
     <StaffDashboard v-else-if="currentPage === 'staff'" />
 
@@ -60,7 +73,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, defineAsyncComponent } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, defineAsyncComponent } from 'vue'
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import CustomerBooking from './components/CustomerBooking.vue'
@@ -71,8 +84,26 @@ const AnalyticsDashboard = defineAsyncComponent(
   () => import('./components/AnalyticsDashboard.vue')
 )
 
-const currentPage = ref<'ordering' | 'booking' | 'analytics' | 'staff'>('ordering')
+type Page = 'ordering' | 'booking' | 'analytics' | 'staff'
+
+const pageFromPath = (path: string): Page =>
+  path.replace(/\/+$/, '') === '/manager' ? 'analytics' : 'ordering'
+
+const currentPage = ref<Page>(pageFromPath(window.location.pathname))
 const { user: account, restoring: restoringAccount, isCustomer } = customerSession
+const canViewAnalytics = computed(
+  () => account.value?.role === 'manager' || account.value?.role === 'admin',
+)
+
+const navigateTo = (page: Page) => {
+  currentPage.value = page
+  const path = page === 'analytics' ? '/manager' : '/'
+  if (window.location.pathname !== path) window.history.pushState({}, '', path)
+}
+
+const syncPageFromPath = () => {
+  currentPage.value = pageFromPath(window.location.pathname)
+}
 
 interface Food {
   id: number
@@ -186,8 +217,13 @@ const submitOrder = async () => {
 }
 
 onMounted(() => {
+  window.addEventListener('popstate', syncPageFromPath)
   loadMenu()
   void customerSession.restore().catch(() => ElMessage.error('Could not check your session. Reload to try again.'))
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('popstate', syncPageFromPath)
 })
 </script>
 
