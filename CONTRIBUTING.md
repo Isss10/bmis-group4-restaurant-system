@@ -258,9 +258,9 @@ belong (models → `src/data/schema/` or `src/application/<module>/`; migrations
 bash scripts/check_nested_project_copy.sh
 ```
 
-The same script also warns (without failing) about loose files in the repository root such as
-`schema.sql`: the schema's single source of truth is the Alembic chain, and notes or scratch SQL
-are not code — keep them out of the repository.
+The same script also warns (without failing) about loose files in the repository root. The
+schema's single source of truth is the Alembic chain, so a hand-written SQL dump is not code —
+keep it out of the repository rather than committing it at the root.
 
 ---
 

@@ -450,33 +450,29 @@ jobs:
           APP_DB_PASSWORD: ci-root-password
           APP_DB_NAME: restaurant_test
         run: |
-          # Exit code 5 means "no tests were collected". tests/integration and
-          # tests/concurrency start out empty, and an empty directory must not
-          # fail the pipeline and block every pull request. Treat 5 as a notice;
-          # any other non-zero code is a real failure and still fails the job.
-          # Remove this tolerance once the concurrency tests land (Objective d).
+          # This job used to swallow exit code 5 ("no tests were collected") and
+          # report success. That tolerance was written while tests/integration
+          # and tests/concurrency were still empty, and it went on to hide a real
+          # defect: nine cases that carried `skipif` instead of an `integration`
+          # or `concurrency` marker were silently deselected by the -m filter
+          # below, and the job stayed green. Both directories are populated now
+          # (18 integration + 10 concurrency cases are collected by the filter
+          # below), so the tolerance is removed: an unexpected deselect must fail
+          # the job, not masquerade as a pass.
           #
-          # --cov-fail-under=0 is REQUIRED while the directories are empty.
-          # pyproject.toml sets a global `fail_under = 80`, and with a floor set,
-          # "no tests collected" exits 1 (coverage 0% < 80) instead of 5 — so the
-          # tolerance below would never trigger and every pull request would
-          # fail. Overriding the floor for this job only keeps exit code 5
-          # meaningful. The floor is enforced by the test-unit job, which is
-          # where the coverage actually comes from.
-          set +e
+          # The coverage floor is deliberately not asserted here. pyproject.toml
+          # sets `fail_under = 80` for the whole suite; this job runs only the
+          # integration and concurrency subsets, whose line coverage is naturally
+          # far below that, so applying the floor would fail every run for a
+          # reason unrelated to test health. The floor is enforced by the
+          # `test-unit` job, which is where the 90% figure quoted in the report
+          # comes from. `--cov-fail-under=0` therefore stays, and it carries no
+          # bearing on whether this job passes.
           pytest tests/integration tests/concurrency \
             -m "integration or concurrency" \
             --cov=src --cov-report=term-missing --cov-report=xml:coverage/integration.xml \
             --cov-fail-under=0 \
             --junitxml=reports/integration.xml
-          CODE=$?
-          set -e
-          if [ "$CODE" -eq 5 ]; then
-            echo "::notice::No integration or concurrency tests collected yet."
-            echo "::notice::Objective (d) requires the automated concurrent-booking test before 30 Nov 2026."
-            exit 0
-          fi
-          exit "$CODE"
 
       - name: Upload integration coverage
         if: always()

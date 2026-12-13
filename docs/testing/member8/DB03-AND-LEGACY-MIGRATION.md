@@ -85,7 +85,8 @@ uniqueness remains enforced by the database.
 
 ### Mapping the old schema draft
 
-The committed root `schema.sql` is DDL and contains no source records. Its
+The early root-level `schema.sql` draft was DDL only and contained no source records; it was
+removed during the pre-submission clean-up. Its
 `customers`, `restaurant_tables`, `bookings` layout differs from current models.
 An actual export must deliberately map `table_number` / `capacity` to `table_no`
 / `seats`, split booking date/time onto the slot grid, and provide an explicit

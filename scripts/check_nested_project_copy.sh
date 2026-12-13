@@ -47,11 +47,11 @@
 #
 # Deliberately NOT flagged
 # ------------------------
-# Loose files sitting directly in the repository root, such as schema.sql,
-# schema.sql.txt, version and uk_member8_member_no. Those are a real hygiene
-# problem, but a stray file is not a nested project, and where each one belongs
-# is its owner's call rather than something to block every PR on. They are
-# reported as a non-blocking warning at the end of this script instead.
+# Loose files sitting directly in the repository root, such as a hand-maintained
+# DDL dump or a stray note. Those are a real hygiene problem, but a stray file is
+# not a nested project, and where each one belongs is its owner's call rather than
+# something to block every PR on. They are reported as a non-blocking warning at
+# the end of this script instead.
 
 set -uo pipefail
 

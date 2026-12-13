@@ -1,7 +1,8 @@
 # M8 schema contract
 
 The committed Alembic chain is the deployment authority; ORM metadata describes
-the target schema. Root `schema.sql` / `schema.sql.txt` are historical drafts.
+the target schema. The early hand-written root-level SQL drafts were removed
+during the pre-submission clean-up; there is now exactly one source of truth.
 
 ## dining_tables
 
