@@ -61,6 +61,20 @@ describe('session lifecycle', () => {
     expect(auth.restoring).toBe(false)
     expect(auth.authenticated).toBe(false)
   })
+
+  it('does not retry a write using a different account after refresh', async () => {
+    const fetcher = vi.fn(async (path: string) => {
+      if (path.endsWith('/auth/login')) return ok(session)
+      if (path.endsWith('/auth/csrf')) return ok({ csrf_token: 'csrf-value' })
+      if (path.endsWith('/auth/refresh')) return ok({ ...session, user: { ...user, id: 2 } })
+      return failure(401, 30002, '认证凭据无效或已过期')
+    })
+    vi.stubGlobal('fetch', fetcher)
+    const auth = useAuth()
+    await auth.login('customer@example.com', 'a-test-password')
+    await expect(auth.request('/orders/', { method: 'POST' })).rejects.toMatchObject({ status: 401 })
+    expect(fetcher.mock.calls.filter(([path]) => path.endsWith('/orders/'))).toHaveLength(1)
+  })
 })
 
 describe('unified API contract', () => {
@@ -79,18 +93,18 @@ describe('unified API contract', () => {
     expect(await auth.request<UserPage>('/users')).toEqual(users)
   })
 
-  it('keeps the frozen error code, message and request id for the page', async () => {
+  it('localizes frozen server messages while keeping error codes and request ids', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => failure(409, 20004, '数据已被其他请求修改，请刷新后重试')))
     const auth = useAuth()
     await expect(auth.request('/users/1/role', { method: 'PATCH' })).rejects.toMatchObject({
-      status: 409, code: 20004, message: '数据已被其他请求修改，请刷新后重试', requestId: 'req_membership_test',
+      status: 409, code: 20004, message: 'This account has changed. Refresh the list and try again.', requestId: 'req_membership_test',
     })
   })
 
   it('shows permission errors without attempting a token refresh', async () => {
     const fetcher = vi.fn(async () => failure(403, 30003, '权限不足'))
     vi.stubGlobal('fetch', fetcher)
-    await expect(useAuth().request('/users')).rejects.toMatchObject({ code: 30003, message: '权限不足' })
+    await expect(useAuth().request('/users')).rejects.toMatchObject({ code: 30003, message: 'You do not have permission to perform this action.' })
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
@@ -110,7 +124,7 @@ describe('unified API contract', () => {
     vi.stubGlobal('fetch', vi.fn(async () => json(body)))
     const auth = useAuth()
     await expect(auth.login('customer@example.com', 'a-test-password')).rejects.toMatchObject({
-      message: '服务返回了无法识别的数据，请稍后重试。',
+      message: 'The server returned an unexpected response. Please try again.',
     })
     expect(auth.authenticated).toBe(false)
   })
@@ -118,7 +132,34 @@ describe('unified API contract', () => {
   it('uses a readable fallback when a proxy returns non-JSON rate-limit output', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('Too many requests', { status: 429 })))
     await expect(useAuth().login('customer@example.com', 'a-test-password')).rejects.toMatchObject({
-      status: 429, message: '操作过于频繁，请稍后再试。',
+      status: 429, message: 'Too many attempts. Please try again later.',
+    })
+  })
+
+  it.each([
+    ['Account already exists', 'An account with that email already exists.'],
+    ['At least one active administrator is required', 'At least one active administrator is required'],
+  ])('shows the account-rule detail from a real 409 error envelope', async (detail, message) => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({
+      ...envelope(null, 10001, '请求参数校验失败'),
+      errors: [{ field: 'account', detail }],
+    }, 409)))
+    await expect(useAuth().request('/users/1/status', { method: 'PATCH' })).rejects.toMatchObject({
+      status: 409, code: 10001, message,
+    })
+  })
+
+  it('keeps useful English account-rule messages', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => failure(409, 20003, 'At least one active administrator is required')))
+    await expect(useAuth().request('/users/1/status', { method: 'PATCH' })).rejects.toMatchObject({
+      code: 20003, message: 'At least one active administrator is required',
+    })
+  })
+
+  it('uses an English fallback for an unknown non-English server error', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => failure(409, 29999, '此操作暂不可用')))
+    await expect(useAuth().request('/users/1/role', { method: 'PATCH' })).rejects.toMatchObject({
+      code: 29999, message: 'This change could not be saved. Refresh the page and try again.',
     })
   })
 })
