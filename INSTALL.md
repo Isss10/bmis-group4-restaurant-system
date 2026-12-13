@@ -10,11 +10,12 @@ need if you want to run the test suite or develop.
 > **Status note (read before you trust every step).** The commands below are
 > transcribed from the committed `deploy/docker/` files, `.env.example`,
 > `README.md` and the CI workflow, so they match the repository as it stands.
-> An **end-to-end run on a clean, never-developed-on machine has not yet been
-> performed** — that is a tracked gap before the 14 Dec submission (the marking
-> rubric rewards reproducibility, and `docker compose up` on a fresh clone is the
-> check). If a step fails for you, the "Troubleshooting" section at the end
-> covers the failures we anticipate.
+> Every file and script they name has been checked to exist, and the parts that
+> can be automated have been executed on a **clean, never-developed-on machine**:
+> GitHub's ephemeral `ubuntu-latest` runners start empty on every job. See
+> [Verification status](#verification-status) for exactly which steps that covers
+> and which manual-only steps remain unexercised. If a step fails for you, the
+> "Troubleshooting" section at the end covers the failures we anticipate.
 
 **Prerequisites**
 
@@ -202,6 +203,47 @@ APP_ENVIRONMENT=development APP_JWT_SECRET_KEY=<any 32+ char value> \
 
 ---
 
+## Verification status
+
+This section records what has actually been executed, on what, and what has not.
+It replaces the earlier blanket "not yet performed" note so that a reader can
+tell which claims are observed and which are inferred.
+
+**Evidence base.** Every job below ran on a GitHub-hosted `ubuntu-latest` runner,
+which is provisioned empty for each run — no prior checkout, no cached Python
+environment, no pre-existing database. On commit `e3e4934` (the merge of PR #90)
+all ten checks passed: `CI passed`, `Unit tests`, `Integration & concurrency
+tests`, `Security scan`, `Repo hygiene`, `Lint & types`, `Frontend (Vue 3)`,
+`Model discovery`, `Docker build`, `membership-ui`.
+
+| INSTALL.md step | Executed on a clean machine? | How |
+|---|---|---|
+| Clone + Python 3.11 venv + `pip install -r requirements.txt -r requirements-dev.txt` (B1 steps 1–3) | **Yes** | Every CI job starts by installing both requirement files into a fresh 3.11 interpreter. |
+| `alembic upgrade head` against an empty MySQL 8.0 (B1 step 5, and Path A step 3) | **Yes** | The `test-integration` job starts a `mysql:8.0` service container, applies the full chain from an empty schema, then runs `alembic downgrade base` and `alembic upgrade head` again to prove the chain is reversible. |
+| The migration chain produces every declared table | **Yes** | The same job asserts `audit_logs`, `reservations`, `reviews`, `review_moderation`, `dish_rating_stats` all exist after migrating, so a model without a migration fails the build. |
+| Database/API integration behaviour (B2 second command) | **Yes** | 18 integration and 10 concurrency cases run against that real MySQL 8, not SQLite. |
+| `ruff check` / `ruff format --check` / `mypy src` / `bandit` (B2 tail) | **Yes** | `Lint & types` and `Security scan` jobs. |
+| Two Vue frontends `npm install` + `npm run build` (B3) | **Yes** | `Frontend (Vue 3)` builds `frontend/`; `membership-ui` builds `src/presentation/membership/`. |
+| `docker build -f deploy/docker/Dockerfile` (Path A step 1) | **Yes** | `Docker build` job. |
+| The built API container boots and answers `/health` with HTTP 200 (Path A step 3, "Verify it is actually healthy") | **Yes** | The same job runs the image with a throwaway secret and polls `/health` until it returns 200, then fails the build if the container never becomes healthy. |
+| `docker compose -f deploy/docker/docker-compose.yml up --build` — the **whole two-service stack with the healthcheck gate** (Path A) | **No — not exercised** | CI builds the image and boots it standalone; it does not bring up MySQL via compose and let the API wait on the healthcheck. The compose file itself is unmodified from the version a reviewer will clone. |
+| `.env` creation and hand-setting `APP_JWT_SECRET_KEY` (B1 step 4) | **No — not exercised** | CI injects configuration through environment variables instead of a `.env` file, which is the documented equivalent but a different code path in `src/common/config.py`. |
+| `python scripts/bootstrap_admin.py --email ...` with the interactive password prompt (B1 step 6) | **No — not exercised** | It needs a TTY for the password prompt, so it cannot run unattended in CI. The administrator-bootstrap *command* is covered by unit and integration tests; the interactive prompt itself is not. |
+| `uvicorn ... --reload` (B1 step 7), `npm run dev` dev servers (B3) | **No — not exercised** | These are long-running interactive processes; CI builds the same code into a container or static bundle instead. |
+| `--profile tools` phpMyAdmin on port 8081 (Path A) | **No — not exercised** | Optional convenience service, not part of the graded run path. |
+
+**What this means for the reader.** Path B's backend path, the migration chain,
+the API's behaviour against real MySQL, both frontend builds and the API container
+startup have all been executed on machines that never saw this project before, so
+they are reproducible claims. What remains genuinely unverified is the *compose
+orchestration* of Path A (two services plus the healthcheck gate), the `.env`
+file path through the settings loader, and the two interactive entry points
+(`bootstrap_admin.py`'s password prompt and the Vite dev servers). Those are the
+places to look first if your run diverges — nothing in the list is expected to
+fail, but they are inference, not observation.
+
+---
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
@@ -224,8 +266,16 @@ the migration chain; the FastAPI application serving `/health` (200),
 the two Vue frontends able to reach the API. See the user manual under
 `docs/user-manual/` for how to exercise each module once the stack is up.
 
-> **Known limitations of the current build** (tracked, not install blockers): the
-> ordering and analytics backend modules are partially implemented, and the
-> loyalty module is not yet wired into the running application. Installing and
-> starting the stack works; some module endpoints return placeholder data. The
-> group is tracking these against the proposal deadlines.
+> **Known limitations of the current build** (tracked, not install blockers).
+> All six module routers are wired into the running application — ordering,
+> reservation, staff, review, membership/loyalty and analytics — and the committed
+> `docs/api/openapi.json` documents 52 paths across them, so installing and
+> starting the stack exposes every module. What is not uniform is depth of
+> implementation. The recommender behind
+> `/api/v1/analytics/recommendations/{customer_id}` ranks the top Bayesian-scored
+> dishes and labels each result `Dish <id>` rather than resolving the real dish
+> name, and the loyalty routes are mounted under
+> `/api/v1/membership` alongside the auth routes rather than under a distinct
+> top-level prefix. Treat these as scope-of-implementation limits: the endpoints
+> answer correctly-shaped responses, they just do less than a production build
+> would.
