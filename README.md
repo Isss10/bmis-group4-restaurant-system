@@ -304,3 +304,10 @@ the ordering page. Apply `alembic upgrade head`, then bootstrap the first admin
 **before public registration**. See the [setup and operating guide](docs/user-manual/MEMBERSHIP_AUTH.md)
 and [API contract](docs/api/MEMBERSHIP_AUTH.md). Member4's points, tiers and coupon
 business logic remains a separate delivery; the auth page does not invent balances.
+
+### Manager dashboard demonstration (M8)
+
+Use the [90-day demo and recording guide](docs/user-manual/DASHBOARD_DEMO.md)
+to load synthetic restaurant history with `python scripts/seed.py --apply`.
+Run this once on the database used by the recording machine's API. Pulling
+the code alone leaves the database unchanged.
