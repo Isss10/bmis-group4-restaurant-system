@@ -23,7 +23,8 @@ need if you want to run the test suite or develop.
 |---|---|---|
 | Docker + Docker Compose | Docker 24+, Compose v2 | Path A |
 | Python | **3.11** (the project requires `>=3.11,<3.13`) | Path B, tests |
-| Node.js + npm | Node 20+ | the two frontends |
+| Node.js + npm | Node 20+ (CI uses 20) | the customer frontend (`frontend/`) |
+| Node.js + pnpm | Node 22 (CI uses 22), pnpm 11.25.0 | the membership frontend (`src/presentation/membership/`) |
 | Git | any recent | cloning |
 
 Python **3.11** specifically: the project pins `requires-python = ">=3.11,<3.13"`,
@@ -167,20 +168,31 @@ bandit -r src -c pyproject.toml --severity-level medium
 There are two Vue 3 + Vite + TypeScript clients. Each is a separate project:
 
 ```bash
-# Customer / ordering app
+# Customer / ordering app — npm (committed package-lock.json)
 cd frontend
 npm install
 npm run dev          # Vite dev server, http://localhost:5173
 
-# Membership (auth) app — separate project, separate port
+# Membership (auth) app — pnpm, a separate project on a separate port
 cd ../src/presentation/membership
-npm install
-npm run dev          # binds 127.0.0.1; see the printed URL
+corepack enable && corepack prepare pnpm@11.25.0 --activate
+pnpm install
+pnpm dev             # binds 127.0.0.1; see the printed URL
 ```
 
-The dev servers expect the API on http://localhost:8000 and are allowed by the
-`APP_CORS_ORIGINS=http://localhost:5173` default. To build static assets instead
-of running a dev server, use `npm run build` in each project.
+The two clients deliberately use different package managers: `frontend/` has a
+`package-lock.json` and `src/presentation/membership/` has a `pnpm-lock.yaml`
+plus a `pnpm-workspace.yaml`, and its CI job pins pnpm 11.25.0. Running `npm
+install` in the membership directory installs a dependency tree the lockfile does
+not describe. To build static assets instead of running a dev server, use
+`npm run build` in `frontend/` and `pnpm build` in the membership project.
+
+The ports are fixed in each `vite.config.ts`: the customer app listens on 5173
+and proxies both `/api` and `/membership/` to the API and the membership app
+respectively, while the membership app listens on 5175 and proxies `/api` to
+`127.0.0.1:8000`. Because both dev servers proxy, browser requests are same-origin
+and the `APP_CORS_ORIGINS=http://localhost:5173` default is only needed if you
+call the API directly from a page rather than through the proxy.
 
 ---
 
@@ -218,29 +230,31 @@ tests`, `Security scan`, `Repo hygiene`, `Lint & types`, `Frontend (Vue 3)`,
 
 | INSTALL.md step | Executed on a clean machine? | How |
 |---|---|---|
-| Clone + Python 3.11 venv + `pip install -r requirements.txt -r requirements-dev.txt` (B1 steps 1–3) | **Yes** | Every CI job starts by installing both requirement files into a fresh 3.11 interpreter. |
+| Clone + Python 3.11 venv + `pip install -r requirements.txt -r requirements-dev.txt` (B1 steps 1–3) | **Yes** | The `lint`, `security`, `test-unit` and `test-integration` jobs each create a fresh 3.11 interpreter and install both requirement files. `model-discovery` installs the runtime file only. |
 | `alembic upgrade head` against an empty MySQL 8.0 (B1 step 5, and Path A step 3) | **Yes** | The `test-integration` job starts a `mysql:8.0` service container, applies the full chain from an empty schema, then runs `alembic downgrade base` and `alembic upgrade head` again to prove the chain is reversible. |
 | The migration chain produces every declared table | **Yes** | The same job asserts `audit_logs`, `reservations`, `reviews`, `review_moderation`, `dish_rating_stats` all exist after migrating, so a model without a migration fails the build. |
-| Database/API integration behaviour (B2 second command) | **Yes** | 18 integration and 10 concurrency cases run against that real MySQL 8, not SQLite. |
+| Database/API integration behaviour (B2 second command) | **Yes** | The committed tree collects 28 cases under that filter (18 integration + 10 concurrency) and all of them run against the real MySQL 8, not SQLite. |
 | `ruff check` / `ruff format --check` / `mypy src` / `bandit` (B2 tail) | **Yes** | `Lint & types` and `Security scan` jobs. |
-| Two Vue frontends `npm install` + `npm run build` (B3) | **Yes** | `Frontend (Vue 3)` builds `frontend/`; `membership-ui` builds `src/presentation/membership/`. |
+| Vue frontends: dependency install + production build (B3) | **Yes** | `Frontend (Vue 3)` runs `npm ci` and `npm run build` in `frontend/`; `membership-ui` runs `pnpm install --frozen-lockfile` and `pnpm build` in `src/presentation/membership/` under Node 22. |
 | `docker build -f deploy/docker/Dockerfile` (Path A step 1) | **Yes** | `Docker build` job. |
 | The built API container boots and answers `/health` with HTTP 200 (Path A step 3, "Verify it is actually healthy") | **Yes** | The same job runs the image with a throwaway secret and polls `/health` until it returns 200, then fails the build if the container never becomes healthy. |
 | `docker compose -f deploy/docker/docker-compose.yml up --build` — the **whole two-service stack with the healthcheck gate** (Path A) | **No — not exercised** | CI builds the image and boots it standalone; it does not bring up MySQL via compose and let the API wait on the healthcheck. The compose file itself is unmodified from the version a reviewer will clone. |
-| `.env` creation and hand-setting `APP_JWT_SECRET_KEY` (B1 step 4) | **No — not exercised** | CI injects configuration through environment variables instead of a `.env` file, which is the documented equivalent but a different code path in `src/common/config.py`. |
-| `python scripts/bootstrap_admin.py --email ...` with the interactive password prompt (B1 step 6) | **No — not exercised** | It needs a TTY for the password prompt, so it cannot run unattended in CI. The administrator-bootstrap *command* is covered by unit and integration tests; the interactive prompt itself is not. |
+| `.env` creation and hand-setting `APP_JWT_SECRET_KEY` (B1 step 4) | **No — not exercised** | CI supplies the same settings as plain environment variables, which take precedence over `env_file=".env"` in `src/common/config.py`. The settings themselves are exercised; the `.env` file branch of the loader is not. |
+| `python scripts/bootstrap_admin.py --email ...` (B1 step 6) | **Partly** | `tests/unit/test_bootstrap_admin.py` drives the script end-to-end through its real `getpass` prompt against a migrated SQLite database: it covers the happy path (the created admin can then log in), a rejected weak password, and a cancelled prompt. What no run covers is a human typing at a real terminal, and it has never been executed against MySQL rather than SQLite. |
 | `uvicorn ... --reload` (B1 step 7), `npm run dev` dev servers (B3) | **No — not exercised** | These are long-running interactive processes; CI builds the same code into a container or static bundle instead. |
 | `--profile tools` phpMyAdmin on port 8081 (Path A) | **No — not exercised** | Optional convenience service, not part of the graded run path. |
 
-**What this means for the reader.** Path B's backend path, the migration chain,
-the API's behaviour against real MySQL, both frontend builds and the API container
-startup have all been executed on machines that never saw this project before, so
-they are reproducible claims. What remains genuinely unverified is the *compose
-orchestration* of Path A (two services plus the healthcheck gate), the `.env`
-file path through the settings loader, and the two interactive entry points
-(`bootstrap_admin.py`'s password prompt and the Vite dev servers). Those are the
-places to look first if your run diverges — nothing in the list is expected to
-fail, but they are inference, not observation.
+**What this means for the reader.** Path B's backend path, the migration chain
+and its rollback, the API's behaviour against real MySQL, both frontend builds
+and the API container's own startup have all been executed on machines that never
+saw this project before, so they are reproducible claims. What remains genuinely
+unverified is the *compose orchestration* of Path A (two services, the
+`service_healthy` gate and the `alembic upgrade head && uvicorn` command), the
+`.env`-file branch of the settings loader, the Vite dev servers, and the optional
+phpMyAdmin profile. Those are the places to look first if your run diverges —
+nothing in the list is expected to fail, but they are inference, not observation.
+`bootstrap_admin.py` sits in between: its logic is tested, its behaviour against
+MySQL is not.
 
 ---
 
